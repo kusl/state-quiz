@@ -2,7 +2,7 @@
 set -euo pipefail
 
 readonly PROJECT="state-quiz"
-readonly CONTENT_PREFIX="content/"
+readonly CONTENT_PREFIX="data/"
 readonly SKIP_GLOBS=("docs/*")
 FULL=0
 
@@ -14,7 +14,7 @@ Writes an LLM context dump of the repository (default: docs/llm/dump.txt).
 
   File Tree                all git-tracked files (including ${CONTENT_PREFIX})
   Source, config, docs     full text (excluding docs/ and ${CONTENT_PREFIX})
-  ${CONTENT_PREFIX}                 file tree only (excluded from dump text)
+  ${CONTENT_PREFIX}                    file tree only (excluded from dump text)
   Binary files             path only
 
   -o, --output FILE   write to FILE
@@ -23,9 +23,9 @@ Writes an LLM context dump of the repository (default: docs/llm/dump.txt).
 
 PATHSPECs are passed to git ls-files to narrow the export:
 
-  bash export.sh -- app build-logic .github
+  bash export.sh -- app scripts .github
   bash export.sh -- ':!*Test*'
-  bash export.sh -f -o /tmp/book.txt -- content/books/my-book
+  bash export.sh -f -o /tmp/curated.txt -- data/curated
 USAGE
 }
 

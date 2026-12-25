@@ -1,0 +1,53 @@
+{
+  "checked": "2026-12-25",
+  "sources": [
+    {
+      "name": "State population estimates",
+      "url": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2026/state/totals/NST-EST2026-ALLDATA.csv",
+      "vintage": "2026",
+      "sha256": "cacbfeec147ad84e830597f231ded7dfce786e671deb5fa7372be3463ab08aec"
+    },
+    {
+      "name": "City and town population estimates",
+      "url": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/cities/totals/sub-est2025.csv",
+      "vintage": "2025",
+      "sha256": "e3508f5201465913476d4ddf91740f191f7977c9f2614a2a7e30b5fd22027934"
+    },
+    {
+      "name": "State areas and coordinates",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_state_national.zip",
+      "vintage": "2026",
+      "sha256": "54352ca34f869b4deca03a65da72cccb8e9f0c2702340061949b63c76c63f852"
+    },
+    {
+      "name": "Place areas and coordinates",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_place_national.zip",
+      "vintage": "2026",
+      "sha256": "af678e2d990827c89ee39b98c82de6e90b693c7361ff0e559ae3076670dd2863"
+    },
+    {
+      "name": "Puerto Rico municipio estimates",
+      "url": "https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/puerto-rico/asrh/cc-est2025-agesex-72.csv",
+      "vintage": "2025",
+      "sha256": "016d638e0a1d22240e3f0aae471e938706956ccdbf5a5bc62ad0206085f499bb"
+    },
+    {
+      "name": "Municipio areas and coordinates",
+      "url": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2026_Gazetteer/2026_Gaz_counties_national.zip",
+      "vintage": "2026",
+      "sha256": "6a99ca00efbc0be5112e225d4102704c51d5ce3b16e3afd6e4159460595fd12a"
+    },
+    {
+      "name": "Cartographic boundaries",
+      "url": "https://www2.census.gov/geo/tiger/GENZ2025/shp/cb_2025_us_state_5m.zip",
+      "vintage": "2025",
+      "sha256": "8a45692bc532dbd38938a1924f445850cef2682ea67d750d7fd2f19cfe836903"
+    },
+    {
+      "name": "2020 Island Areas Censuses",
+      "url": "https://tigerweb.geo.census.gov/tigerwebmain/Files/acs25/tigerweb_acs25_state_2020_tab20_us.html",
+      "vintage": "2020",
+      "sha256": null
+    }
+  ]
+}
