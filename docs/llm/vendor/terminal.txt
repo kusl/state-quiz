@@ -1,39 +1,21 @@
-kushal@fedora:~/src/kotlin/state-quiz$ git init --object-format=sha256
-hint: Using 'master' as the name for the initial branch. This default branch name
-hint: will change to "main" in Git 3.0. To configure the initial branch name
-hint: to use in all of your new repositories, which will suppress this warning,
-hint: call:
-hint:
-hint:   git config --global init.defaultBranch <name>
-hint:
-hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
-hint: 'development'. The just-created branch can be renamed via this command:
-hint:
-hint:   git branch -m <name>
-hint:
-hint: Disable this message with "git config set advice.defaultBranchName false"
-Initialized empty Git repository in /home/kushal/src/kotlin/state-quiz/.git/
-kushal@fedora:~/src/kotlin/state-quiz$ git branch -m main
+kushal@fedora:~/src/dotnet/simpler-grants-gov-client$ cd ~/src/kotlin/state-quiz/; git apply --index ~/Downloads/state-quiz.patch
 kushal@fedora:~/src/kotlin/state-quiz$ cd ~/src/kotlin/state-quiz/; time bash export.sh 
-Wrote /home/kushal/src/kotlin/state-quiz/docs/llm/dump.txt: 5359 bytes, ~1339 tokens
-  git-tracked files in tree: 0
-  exported text files: 2, content files (tree only): 0, path only: 0
+Wrote /home/kushal/src/kotlin/state-quiz/docs/llm/dump.txt: 407904 bytes, ~101976 tokens
+  git-tracked files in tree: 114
+  exported text files: 101, content files (tree only): 6, path only: 1
   largest exported:
-        4805  export.sh
-         323  .gitignore
+       34520  LICENSE
+       20477  scripts/update_data.py
+       16862  app/src/main/kotlin/io/github/kusl/statequiz/ui/quiz/QuizScreen.kt
+       15526  app/src/main/kotlin/io/github/kusl/statequiz/ui/settings/SettingsScreen.kt
+       12180  app/src/main/kotlin/io/github/kusl/statequiz/ui/ranks/RanksScreen.kt
+       10866  app/src/main/kotlin/io/github/kusl/statequiz/data/capture/SnapshotCapturer.kt
+       10448  app/src/main/res/values/strings.xml
+       10236  app/src/main/kotlin/io/github/kusl/statequiz/ui/swipe/SwipeScreen.kt
+       10217  app/src/main/kotlin/io/github/kusl/statequiz/ui/App.kt
+        8656  gradlew
 
-real    0m0.038s
-user    0m0.013s
-sys     0m0.020s
-kushal@fedora:~/src/kotlin/state-quiz$ cd ~/src/kotlin/state-quiz/; time bash export.sh 
-Wrote /home/kushal/src/kotlin/state-quiz/docs/llm/dump.txt: 5345 bytes, ~1336 tokens
-  git-tracked files in tree: 0
-  exported text files: 2, content files (tree only): 0, path only: 0
-  largest exported:
-        4798  export.sh
-         323  .gitignore
-
-real    0m0.040s
-user    0m0.018s
-sys     0m0.020s
+real	0m0.532s
+user	0m0.225s
+sys	0m0.308s
 kushal@fedora:~/src/kotlin/state-quiz$ 
