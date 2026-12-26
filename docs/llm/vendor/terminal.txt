@@ -3,4 +3,23 @@ kushal@fedora:~/src/dotnet/mercifulpotato$ cd ~/src/kotlin/state-quiz/; time git
 real	0m0.022s
 user	0m0.002s
 sys	0m0.007s
+kushal@fedora:~/src/kotlin/state-quiz$ cd ~/src/kotlin/state-quiz/; time bash export.sh 
+Wrote /home/kushal/src/kotlin/state-quiz/docs/llm/dump.txt: 497335 bytes, ~124333 tokens
+  git-tracked files in tree: 127
+  exported text files: 112, content files (tree only): 6, path only: 1
+  largest exported:
+       34520  LICENSE
+       20841  scripts/update_data.py
+       16862  app/src/main/kotlin/io/github/kusl/statequiz/ui/quiz/QuizScreen.kt
+       16343  app/src/main/kotlin/io/github/kusl/statequiz/ui/settings/SettingsScreen.kt
+       12867  app/src/main/kotlin/io/github/kusl/statequiz/ui/ranks/RanksScreen.kt
+       12435  app/src/test/kotlin/io/github/kusl/statequiz/ui/ScreenTest.kt
+       11621  app/src/main/kotlin/io/github/kusl/statequiz/data/capture/SnapshotCapturer.kt
+       11613  app/src/main/res/values/strings.xml
+       11114  app/src/main/kotlin/io/github/kusl/statequiz/ui/App.kt
+       10672  app/src/main/kotlin/io/github/kusl/statequiz/ui/swipe/SwipeScreen.kt
+
+real	0m0.576s
+user	0m0.266s
+sys	0m0.329s
 kushal@fedora:~/src/kotlin/state-quiz$ 

@@ -1,4 +1,4 @@
-# state-quiz export 2026-12-25T03:07:06Z
+# state-quiz export 2026-12-26T01:30:46Z
 # Full text of source, config and README. Content files: file tree only. Binary files: path only.
 
 ## File Tree (git-tracked)
@@ -66,6 +66,10 @@ app/
                   FeedbackEvent.kt
                   SoundPlayer.kt
                   ToneSynthesizer.kt
+                logging/
+                  LogReport.kt
+                  LogStore.kt
+                  Logs.kt
                 ui/
                   App.kt
                   Labels.kt
@@ -73,6 +77,8 @@ app/
                     Celebration.kt
                     Common.kt
                     Icons.kt
+                    Intents.kt
+                    LogTools.kt
                     OutlineArt.kt
                     PoolSheet.kt
                   match/
@@ -121,6 +127,7 @@ app/
                   AtlasDataTest.kt
                   DataStoreSettingsTest.kt
                   HistoryStorageTest.kt
+                  SnapshotCapturerTest.kt
                 domain/
                   DifficultyTest.kt
                   HistoryTest.kt
@@ -129,9 +136,15 @@ app/
                   SelectorTest.kt
                   Uuid7Test.kt
                 feedback/
+                  DeviceFeedbackTest.kt
                   ToneSynthesizerTest.kt
+                logging/
+                  LogTest.kt
                 ui/
+                  AppearanceTest.kt
                   ScreenTest.kt
+                  SettingsViewModelTest.kt
+                  StartupTest.kt
                   ThemeTest.kt
                   ViewModelTest.kt
       resources/
@@ -155,9 +168,11 @@ docs/
       claude/
         prompts/
           1.md
+          2.md
       gemini/
         prompts/
           1.md
+          2.md
       terminal.txt
 export.sh
 gradle.properties
@@ -296,7 +311,7 @@ jobs:
           python3 scripts/update_data.py --check
 
       - name: Test, lint and build
-        run: ./gradlew testDebugUnitTest lintRelease assembleRelease
+        run: ./gradlew koverVerifyDebug koverLogDebug lintRelease assembleRelease
 
       - name: Check the APK
         run: scripts/check_apk.sh app/build/outputs/apk/release/app-release.apk
@@ -377,7 +392,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           python3 scripts/update_data.py --check
-          ./gradlew testDebugUnitTest assembleRelease
+          ./gradlew koverVerifyDebug assembleRelease
 
       - name: Delete keystore
         if: always()
@@ -464,6 +479,7 @@ jobs:
         run: ./gradlew testDebugUnitTest
 
       - name: Commit
+        id: commit
         run: |
           git add data/atlas
           if ! git diff --cached --quiet; then
@@ -471,9 +487,11 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Update Census data"
             git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Release
+        if: steps.commit.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run release.yml --ref main
@@ -1174,10 +1192,10 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 An Android app for learning, liking and ranking the 50 U.S. states, DC, the five inhabited territories and about 19,500 cities.
 
 - **Quiz**: two places, one question, nine topics from population to statehood date. Difficulty is how alike the two places are, and Adaptive raises it as you improve.
-- **Swipe**: like or pass, one card at a time. Places come back later so you can change your mind.
+- **Swipe**: like or pass, one card at a time, with undo. Places come back later so you can change your mind.
 - **Match**: pick the one you prefer. The app deals the pairs it can learn the most from.
 - **Ranks**: your swipe and match rankings, with every fact about a place, and a search over all of them.
-- **Settings**: themes, units, sound, haptics, reduced motion, backups and optional context recording.
+- **Settings**: themes, units, sound, haptics, reduced motion, backups, optional context recording and logs.
 
 It works offline, has no ads or accounts, and does not ask for network access.
 
@@ -1190,8 +1208,8 @@ Add `https://github.com/kusl/state-quiz` to [Obtainium](https://github.com/Imran
 | Screen | Keys |
 | --- | --- |
 | Quiz | `1` or `2` to answer, `N` or `Enter` for the next question |
-| Swipe | `←` to pass, `→` to like |
-| Match | `←` or `↑` for the first place, `→` or `↓` for the second |
+| Swipe | `←` to pass, `→` to like, `U` to undo |
+| Match | `←` or `↑` for the first place, `→` or `↓` for the second, `U` to undo |
 
 ## Privacy
 
@@ -1199,13 +1217,25 @@ Everything stays on the phone. Recording context is off until you turn it on. Wh
 
 Backups are JSON or SQLite. Importing one adds what is missing and never changes or removes anything. The format is described in [docs/backup-format.md](docs/backup-format.md).
 
+## Logs
+
+*Settings → Logs* shows the latest entries, and can copy or share them. If the app crashed, the crash is there too. They stay on the phone until you share them, and never contain your choices, location, sensor readings or the contents of a backup. They do name the places and topics you were shown.
+
+With a computer attached, the same entries are in logcat:
+
+```sh
+adb logcat -s StateQuiz
+```
+
 ## Build
 
 You need the Android SDK. Gradle downloads JDK 21 if it is missing.
 
 ```sh
-./gradlew testDebugUnitTest lintRelease assembleDebug
+./gradlew koverVerifyDebug lintRelease assembleDebug
 ```
+
+`koverVerifyDebug` runs the tests and fails if they cover too few lines. `./gradlew koverHtmlReportDebug` shows which lines they miss.
 
 [docs/design.md](docs/design.md) explains how questions, rankings and data work.
 
@@ -1214,7 +1244,7 @@ You need the Android SDK. Gradle downloads JDK 21 if it is missing.
 | Workflow | When | What |
 | --- | --- | --- |
 | Release | every push to `main` | tests, builds, signs and publishes a full release |
-| Update data | the 1st of each month | downloads the newest Census files, validates and commits them, then releases |
+| Update data | the 1st of each month | downloads the newest Census files and validates them, then commits and releases if anything changed |
 | Dependabot | Mondays | opens grouped updates for libraries and actions |
 | Merge Dependabot | after a green PR check | merges the update, then releases |
 
@@ -1248,6 +1278,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    alias(libs.plugins.kover)
 }
 
 val releaseKeystore = providers.environmentVariable("KEYSTORE_FILE").orNull
@@ -1340,7 +1371,23 @@ val testJava = javaToolchains.launcherFor {
 tasks.withType<Test>().configureEach {
     javaLauncher = testJava
     maxHeapSize = "2g"
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+}
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*_Impl", "*_Impl$*", "*ComposableSingletons*", "*\$\$serializer")
+            }
+        }
+        verify {
+            rule("Lines covered by tests") {
+                minBound(95)
+            }
+        }
+    }
 }
 
 dependencies {
@@ -1372,6 +1419,7 @@ dependencies {
 
 ==> app/proguard-rules.pro <==
 -dontobfuscate
+-keepattributes SourceFile,LineNumberTable
 
 ==> app/schemas/io.github.kusl.statequiz.data.history.HistoryDatabase/1.json <==
 {
@@ -1604,7 +1652,6 @@ dependencies {
 package io.github.kusl.statequiz
 
 import android.content.Context
-import android.util.Log
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
@@ -1626,12 +1673,16 @@ import io.github.kusl.statequiz.domain.SettingsRepository
 import io.github.kusl.statequiz.domain.Uuid7Generator
 import io.github.kusl.statequiz.feedback.AndroidHaptics
 import io.github.kusl.statequiz.feedback.SoundPlayer
+import io.github.kusl.statequiz.logging.LogReport
+import io.github.kusl.statequiz.logging.Logger
 import io.github.kusl.statequiz.ui.match.MatchViewModel
 import io.github.kusl.statequiz.ui.quiz.QuizViewModel
 import io.github.kusl.statequiz.ui.ranks.RanksViewModel
 import io.github.kusl.statequiz.ui.settings.SettingsViewModel
 import io.github.kusl.statequiz.ui.swipe.SwipeViewModel
 import java.security.SecureRandom
+import kotlin.time.measureTimedValue
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -1647,9 +1698,12 @@ sealed interface Startup {
     data class Failed(val reason: String) : Startup
 }
 
-class AppContainer(context: Context) {
+class AppContainer(context: Context, val logs: LogReport) {
     private val app = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val log = Logger("App")
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error -> log.e("A background task failed", error) },
+    )
     private val progress = MutableStateFlow<Startup>(Startup.Loading)
 
     val startup: StateFlow<Startup> = progress
@@ -1658,9 +1712,14 @@ class AppContainer(context: Context) {
     val sound by lazy { SoundPlayer(app) }
     val haptics by lazy { AndroidHaptics(app) }
     val settings: SettingsRepository = DataStoreSettings(
-        PreferenceDataStoreFactory.create(ReplaceFileCorruptionHandler { emptyPreferences() }) { app.preferencesDataStoreFile("settings") },
+        PreferenceDataStoreFactory.create(
+            ReplaceFileCorruptionHandler {
+                log.e("The settings file was damaged, so the defaults are back", it)
+                emptyPreferences()
+            },
+        ) { app.preferencesDataStoreFile("settings") },
     )
-    val history: HistoryRepository = RoomHistoryRepository(
+    private val stored = RoomHistoryRepository(
         dao = Room.databaseBuilder<HistoryDatabase>(app, "history.db").setDriver(AndroidSQLiteDriver()).build().historyDao(),
         ids = Uuid7Generator(System::currentTimeMillis, SecureRandom()::nextLong),
         appVersion = BuildConfig.VERSION_NAME,
@@ -1668,14 +1727,29 @@ class AppContainer(context: Context) {
         capturer = { if (settings.settings.first().captureContext) capturer.capture() else null },
     )
 
+    val history: HistoryRepository = stored
+
     init {
+        open()
+    }
+
+    fun retry() {
+        if (progress.value !is Startup.Failed) return
+        log.i("Trying to start again")
+        progress.value = Startup.Loading
+        stored.load()
+        open()
+    }
+
+    private fun open() {
         scope.launch {
             progress.value = try {
-                val atlas = AtlasParser.parse { app.assets.open(it).reader() }
+                val (atlas, elapsed) = measureTimedValue { AtlasParser.parse { app.assets.open(it).reader() } }
+                log.i("Read ${atlas.places.size} places of ${atlas.provenance.checked} in ${elapsed.inWholeMilliseconds} ms")
                 val problem = combine(history.history, history.failure) { loaded, failure -> if (loaded != null) "" else failure }.first { it != null }
                 if (problem.isNullOrEmpty()) Startup.Ready(atlas) else Startup.Failed(problem)
             } catch (e: Exception) {
-                Log.e("StateQuiz", "Startup failed", e)
+                log.e("Startup failed", e)
                 Startup.Failed(e.message ?: e.javaClass.simpleName)
             }
         }
@@ -1697,18 +1771,26 @@ class AppContainer(context: Context) {
 ==> app/src/main/kotlin/io/github/kusl/statequiz/MainActivity.kt <==
 package io.github.kusl.statequiz
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import io.github.kusl.statequiz.logging.Logger
 import io.github.kusl.statequiz.ui.App
 
 class MainActivity : ComponentActivity() {
+    private val log = Logger("App")
     private val container get() = (application as StateQuizApplication).container
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val screen = resources.configuration
+        log.d(
+            "Screen ${screen.screenWidthDp}x${screen.screenHeightDp} dp, font scale ${screen.fontScale}, " +
+                "${if (screen.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) "night" else "day"}, ${if (savedInstanceState == null) "new" else "restored"}",
+        )
         setContent { App(container) }
     }
 
@@ -1722,9 +1804,42 @@ class MainActivity : ComponentActivity() {
 package io.github.kusl.statequiz
 
 import android.app.Application
+import android.os.Build
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import io.github.kusl.statequiz.logging.CrashLogger
+import io.github.kusl.statequiz.logging.LogReport
+import io.github.kusl.statequiz.logging.LogStore
+import io.github.kusl.statequiz.logging.LogcatSink
+import io.github.kusl.statequiz.logging.Logger
+import io.github.kusl.statequiz.logging.Logs
+import java.io.File
 
 class StateQuizApplication : Application() {
-    val container: AppContainer by lazy { AppContainer(this) }
+    private val log = Logger("App")
+    val logs: LogReport by lazy { LogReport(this, LogStore(File(filesDir, "logs"))) }
+    val container: AppContainer by lazy { AppContainer(this, logs) }
+
+    override fun onCreate() {
+        super.onCreate()
+        Logs.sendTo(LogcatSink, logs.store)
+        Thread.setDefaultUncaughtExceptionHandler(CrashLogger(logs.store, Thread.getDefaultUncaughtExceptionHandler()))
+        log.i("Started ${BuildConfig.VERSION_NAME} on Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}, ${Build.MANUFACTURER} ${Build.MODEL}")
+        LogReport.describeLastExit(this)?.let(log::i)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) = log.d("Opened")
+
+                override fun onStop(owner: LifecycleOwner) = log.d("Left")
+            },
+        )
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        log.d("Android asked for memory back, level $level")
+    }
 }
 
 ==> app/src/main/kotlin/io/github/kusl/statequiz/data/BackupFiles.kt <==
@@ -1739,6 +1854,7 @@ import io.github.kusl.statequiz.domain.BackupException
 import io.github.kusl.statequiz.domain.BackupFormat
 import io.github.kusl.statequiz.domain.BackupProblem
 import io.github.kusl.statequiz.domain.JsonBackup
+import io.github.kusl.statequiz.logging.Logger
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -1753,6 +1869,7 @@ enum class BackupKind(val extension: String, val mimeType: String) {
 
 class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispatchers.IO) {
     private val app = context.applicationContext
+    private val log = Logger("Backup")
 
     fun suggestedName(kind: BackupKind): String = BackupFormat.fileName(System.currentTimeMillis(), kind.extension)
 
@@ -1761,13 +1878,16 @@ class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispat
         try {
             val output = app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open $uri")
             output.use { out -> file.inputStream().use { it.copyTo(out) } }
+            log.i("Saved ${backup.events.size} entries as $kind, ${file.length()} bytes")
         } finally {
             file.delete()
         }
     }
 
     suspend fun share(backup: Backup, kind: BackupKind): Uri = withContext(io) {
-        FileProvider.getUriForFile(app, "${app.packageName}.files", render(backup, kind))
+        val file = render(backup, kind)
+        log.i("Sharing ${backup.events.size} entries as $kind, ${file.length()} bytes")
+        FileProvider.getUriForFile(app, "${app.packageName}.files", file)
     }
 
     suspend fun load(uri: Uri): Backup = withContext(io) {
@@ -1789,12 +1909,30 @@ class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispat
                     output.write(buffer, 0, count)
                 }
             }
-            val header = ByteArray(16)
-            val read = file.inputStream().use { it.read(header) }
-            return if (read == header.size && SqliteBackup.matches(header)) SqliteBackup.read(file) else JsonBackup.decode(file.readText())
+            val backup = when {
+                SqliteBackup.matches(header(file)) -> SqliteBackup.read(file)
+                startsLikeJson(file) -> readJson(file)
+                else -> throw BackupException(BackupProblem.NotABackup)
+            }
+            log.i("Read a backup of ${backup.events.size} entries, ${file.length()} bytes")
+            return backup
         } finally {
             file.delete()
         }
+    }
+
+    private fun header(file: File): ByteArray = file.inputStream().use { input ->
+        ByteArray(HEADER_BYTES).let { it.copyOf(input.read(it).coerceAtLeast(0)) }
+    }
+
+    private fun startsLikeJson(file: File): Boolean = file.bufferedReader().use { reader ->
+        generateSequence { reader.read().takeIf { it >= 0 } }.map(Int::toChar).firstOrNull { !it.isWhitespace() && it != '\uFEFF' } == '{'
+    }
+
+    private fun readJson(file: File): Backup = try {
+        JsonBackup.decode(file.readText().removePrefix("\uFEFF"))
+    } catch (e: OutOfMemoryError) {
+        throw BackupException(BackupProblem.TooLarge, cause = e)
     }
 
     private fun render(backup: Backup, kind: BackupKind): File {
@@ -1809,6 +1947,7 @@ class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispat
     }
 
     private companion object {
+        const val HEADER_BYTES = 16
         const val MAX_BYTES = 64L * 1024 * 1024
     }
 }
@@ -1961,7 +2100,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import io.github.kusl.statequiz.domain.BatteryReading
@@ -1972,6 +2110,7 @@ import io.github.kusl.statequiz.domain.LocationReading
 import io.github.kusl.statequiz.domain.SensorKind
 import io.github.kusl.statequiz.domain.SensorReading
 import io.github.kusl.statequiz.domain.utcText
+import io.github.kusl.statequiz.logging.Logger
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -1991,12 +2130,17 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
     private val sensorManager = app.getSystemService(SensorManager::class.java)
     private val locationManager = app.getSystemService(LocationManager::class.java)
     private val fixing = Mutex()
+    private val log = Logger("Capture")
     private var lastFix: Location? = null
+    private var lastMiss: Long? = null
 
     override suspend fun capture(): ContextSnapshot = coroutineScope {
         val location = async { location() }
         val sensors = async { sensors() }
-        ContextSnapshot(location.await(), sensors.await(), battery())
+        ContextSnapshot(location.await(), sensors.await(), battery()).also { snapshot ->
+            val sensed = snapshot.sensors.joinToString { "${it.sensor} ${it.status}" }
+            log.d("Location ${snapshot.location.status}, battery ${snapshot.battery.status}, $sensed")
+        }
     }
 
     suspend fun prefetchLocation() {
@@ -2028,18 +2172,21 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
         locationObstacle()?.let { return LocationReading(it) }
         val manager = locationManager ?: return LocationReading(CaptureStatus.Unavailable)
         lastFix?.takeIf { it.ageMillis() < REUSE_MILLIS }?.let { return reading(it) }
+        lastMiss?.takeIf { SystemClock.elapsedRealtime() - it < RETRY_MILLIS }?.let { return LocationReading(CaptureStatus.Timeout) }
         try {
             val providers = providers(manager)
             if (providers.isEmpty()) return LocationReading(CaptureStatus.Unavailable)
             val fix = withTimeoutOrNull(LOCATION_TIMEOUT_MILLIS) { firstFix(manager, providers) } ?: lastKnown(manager, providers)
             lastFix = fix ?: lastFix
+            lastMiss = if (fix == null) SystemClock.elapsedRealtime() else null
+            if (fix == null) log.w("No location from $providers, so the next try waits ${RETRY_MILLIS / 1_000} seconds")
             if (fix == null) LocationReading(CaptureStatus.Timeout) else reading(fix)
         } catch (e: CancellationException) {
             throw e
         } catch (_: SecurityException) {
             LocationReading(CaptureStatus.PermissionDenied)
         } catch (e: Exception) {
-            Log.w(TAG, "Location failed", e)
+            log.w("Location failed", e)
             LocationReading(CaptureStatus.Error)
         }
     }
@@ -2115,7 +2262,7 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "$kind failed", e)
+            log.w("$kind failed", e)
             SensorReading(kind, CaptureStatus.Error)
         }
     }
@@ -2135,6 +2282,7 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
 
     private fun orientation(rotation: SensorReading): SensorReading {
         if (rotation.status != CaptureStatus.Captured) return SensorReading(SensorKind.Orientation, rotation.status)
+        if (rotation.values.size < 3) return SensorReading(SensorKind.Orientation, CaptureStatus.Error)
         val matrix = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(matrix, rotation.values.map(Double::toFloat).toFloatArray())
         val angles = SensorManager.getOrientation(matrix, FloatArray(3)).map { Math.toDegrees(it.toDouble()) }
@@ -2164,8 +2312,8 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
     }
 
     private companion object {
-        const val TAG = "StateQuiz"
         const val REUSE_MILLIS = 5 * 60_000L
+        const val RETRY_MILLIS = 30_000L
         const val LAST_KNOWN_MILLIS = 10 * 60_000L
         const val LOCATION_TIMEOUT_MILLIS = 5_000L
         const val SENSOR_TIMEOUT_MILLIS = 800L
@@ -2236,6 +2384,15 @@ abstract class HistoryDao {
     @Query("UPDATE matches SET context = :context WHERE id = :id AND context IS NULL")
     abstract suspend fun attachToMatch(id: String, context: String)
 
+    @Query("DELETE FROM answers WHERE id = :id")
+    abstract suspend fun deleteAnswer(id: String)
+
+    @Query("DELETE FROM swipes WHERE id = :id")
+    abstract suspend fun deleteSwipe(id: String)
+
+    @Query("DELETE FROM matches WHERE id = :id")
+    abstract suspend fun deleteMatch(id: String)
+
     @Query("DELETE FROM answers")
     abstract suspend fun deleteAnswers()
 
@@ -2250,6 +2407,13 @@ abstract class HistoryDao {
         addAnswers(answers)
         addSwipes(swipes)
         addMatches(matches)
+    }
+
+    @Transaction
+    open suspend fun remove(id: String) {
+        deleteAnswer(id)
+        deleteSwipe(id)
+        deleteMatch(id)
     }
 
     @Transaction
@@ -2279,6 +2443,8 @@ import io.github.kusl.statequiz.domain.Recorded
 import io.github.kusl.statequiz.domain.SwipeVote
 import io.github.kusl.statequiz.domain.Topic
 import io.github.kusl.statequiz.domain.Uuid7
+import io.github.kusl.statequiz.domain.withoutContent
+import kotlinx.serialization.SerializationException
 
 class HistoryRows(events: List<Recorded<Event>>) {
     val answers = events.mapNotNull { (event, context) -> (event as? QuizAnswer)?.toRow(context) }
@@ -2288,7 +2454,11 @@ class HistoryRows(events: List<Recorded<Event>>) {
 
 fun ContextSnapshot.toJson(): String = EventJson.encodeToString(ContextSnapshot.serializer(), this)
 
-private fun String.toSnapshot(): ContextSnapshot = EventJson.decodeFromString(ContextSnapshot.serializer(), this)
+private fun String.toSnapshot(): ContextSnapshot = try {
+    EventJson.decodeFromString(ContextSnapshot.serializer(), this)
+} catch (e: SerializationException) {
+    throw IllegalArgumentException(e.withoutContent())
+}
 
 private fun QuizAnswer.toRow(context: ContextSnapshot?) = AnswerRow(
     id.toString(), at, pool.id, topic.name, difficulty.name, separation, first, second, chosen, correct, responseMillis, context?.toJson(),
@@ -2324,9 +2494,9 @@ fun MatchRow.toRecorded() = Recorded(toEvent(), context?.toSnapshot())
 ==> app/src/main/kotlin/io/github/kusl/statequiz/data/history/RoomHistoryRepository.kt <==
 package io.github.kusl.statequiz.data.history
 
-import android.util.Log
 import io.github.kusl.statequiz.domain.Backup
 import io.github.kusl.statequiz.domain.ContextCapturer
+import io.github.kusl.statequiz.domain.ContextSnapshot
 import io.github.kusl.statequiz.domain.Event
 import io.github.kusl.statequiz.domain.EventCounts
 import io.github.kusl.statequiz.domain.History
@@ -2338,10 +2508,12 @@ import io.github.kusl.statequiz.domain.Recorded
 import io.github.kusl.statequiz.domain.SwipeVote
 import io.github.kusl.statequiz.domain.Uuid7
 import io.github.kusl.statequiz.domain.Uuid7Generator
+import io.github.kusl.statequiz.logging.Logger
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -2360,29 +2532,63 @@ class RoomHistoryRepository(
 ) : HistoryRepository {
     private val state = MutableStateFlow<History?>(null)
     private val problem = MutableStateFlow<String?>(null)
-    private val pending = ConcurrentHashMap.newKeySet<Job>()
+    private val log = Logger("History")
+    private val pending = ConcurrentHashMap<Uuid7, Job>()
     private val database = Mutex()
 
     override val history: StateFlow<History?> = state.asStateFlow()
     override val failure: StateFlow<String?> = problem.asStateFlow()
 
     init {
-        scope.launch { guarded { database.withLock { reload() } } }
+        load()
+    }
+
+    fun load() {
+        problem.value = null
+        scope.launch { guarded("load the history") { database.withLock { reload() } } }
     }
 
     override fun newId(): Uuid7 = ids.next()
 
     override fun record(event: Event) {
         state.update { checkNotNull(it) { "History is not loaded" } + event }
-        val job = scope.launch {
-            guarded {
+        track(event) {
+            guarded("save ${event.describe()}") {
                 database.withLock { insert(listOf(Recorded(event))) }
-                capturer.capture()?.toJson()?.let { context -> database.withLock { attach(event, context) } }
+                log.d("Saved ${event.describe()}")
+                snapshot()?.toJson()?.let { context -> database.withLock { attach(event, context) } }
             }
         }
-        pending += job
-        job.invokeOnCompletion { pending -= job }
     }
+
+    override fun retract(event: Event) {
+        state.update { it?.minus(event) }
+        val saving = pending[event.id]
+        track(event) {
+            saving?.cancelAndJoin()
+            guarded("undo ${event.describe()}") {
+                database.withLock { dao.remove(event.id.toString()) }
+                log.d("Undid ${event.describe()}")
+            }
+        }
+    }
+
+    private suspend fun snapshot(): ContextSnapshot? = try {
+        capturer.capture()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.e("Could not record the context", e)
+        null
+    }
+
+    private fun track(event: Event, block: suspend () -> Unit) {
+        val job = scope.launch { block() }
+        pending[event.id] = job
+        job.invokeOnCompletion { pending.remove(event.id, job) }
+    }
+
+    private fun Event.describe() = "${javaClass.simpleName} $id"
 
     override suspend fun export(): Backup {
         settle()
@@ -2400,6 +2606,7 @@ class RoomHistoryRepository(
         settle()
         database.withLock {
             insert(backup.events)
+            log.i("Merged a backup of ${backup.events.size} entries made by ${backup.appVersion}")
             reload()
         }
     }
@@ -2408,6 +2615,7 @@ class RoomHistoryRepository(
         settle()
         database.withLock {
             dao.clear()
+            log.i("Erased the history")
             state.value = History()
         }
     }
@@ -2416,7 +2624,7 @@ class RoomHistoryRepository(
         problem.value = null
     }
 
-    private suspend fun settle() = pending.toList().joinAll()
+    private suspend fun settle() = pending.values.toList().joinAll()
 
     private suspend fun insert(events: List<Recorded<Event>>) = HistoryRows(events).run { dao.add(answers, swipes, matches) }
 
@@ -2434,16 +2642,16 @@ class RoomHistoryRepository(
             dao.answers().map { it.toEvent() },
             dao.swipes().map { it.toEvent() },
             dao.matches().map { it.toEvent() },
-        )
+        ).also { log.i("Loaded ${it.answers.size} answers, ${it.swipes.size} swipes and ${it.matches.size} matches") }
     }
 
-    private suspend fun guarded(block: suspend () -> Unit) {
+    private suspend fun guarded(action: String, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("StateQuiz", "History access failed", e)
+            log.e("Could not $action", e)
             problem.value = e.message ?: e.javaClass.simpleName
         }
     }
@@ -2583,19 +2791,41 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.kusl.statequiz.domain.Pool
 import io.github.kusl.statequiz.domain.Settings
 import io.github.kusl.statequiz.domain.SettingsRepository
+import io.github.kusl.statequiz.logging.Logger
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 class DataStoreSettings(private val store: DataStore<Preferences>) : SettingsRepository {
-    override val settings: Flow<Settings> = store.data.map(::read).distinctUntilChanged()
+    private val log = Logger("Settings")
+
+    override val settings: Flow<Settings> = store.data
+        .catch { error ->
+            if (error !is IOException) throw error
+            log.e("Could not read the settings, so the defaults are used", error)
+            emit(emptyPreferences())
+        }
+        .map(::read)
+        .distinctUntilChanged()
 
     override suspend fun update(transform: (Settings) -> Settings) {
-        store.edit { write(it, transform(read(it))) }
+        try {
+            store.edit { stored ->
+                val before = read(stored)
+                val after = transform(before)
+                if (after != before) log.i("Changed to $after")
+                write(stored, after)
+            }
+        } catch (e: IOException) {
+            log.e("Could not save the settings", e)
+        }
     }
 
     private fun read(stored: Preferences): Settings {
@@ -2742,6 +2972,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -2757,10 +2988,16 @@ data class Recorded<out E : Event>(val event: E, val context: ContextSnapshot? =
 
 data class Backup(val exportId: Uuid7, val appVersion: String, val events: List<Recorded<Event>>)
 
+@OptIn(ExperimentalSerializationApi::class)
 val EventJson = Json {
+    exceptionsWithDebugInfo = false
     ignoreUnknownKeys = true
     explicitNulls = false
 }
+
+private val JsonPath = Regex("""\$[\w.\[\]']*""")
+
+fun SerializationException.withoutContent(): String = "Unreadable JSON at ${JsonPath.find(message.orEmpty())?.value ?: "an unknown place"}"
 
 fun utcText(millis: Long): String = UtcMillis.format(Instant.ofEpochMilli(millis))
 
@@ -2865,7 +3102,7 @@ object JsonBackup {
             )
             json.decodeFromJsonElement(Document.serializer(), root)
         } catch (e: SerializationException) {
-            throw BackupException(BackupProblem.Damaged, e.message, e)
+            throw BackupException(BackupProblem.Damaged, e.withoutContent())
         } catch (e: IllegalArgumentException) {
             throw BackupException(BackupProblem.Damaged, e.message, e)
         }
@@ -3217,29 +3454,40 @@ data class MatchStanding(val place: String, val rating: Rating, val wins: Int, v
 
 object MatchRanking {
     private const val DAY_MILLIS = 86_400_000.0
+    private val Average = Rating(deviation = 0.0)
 
-    private class Record(var rating: Rating = Rating(), var last: Long, var wins: Int = 0, var losses: Int = 0)
-
-    fun rank(votes: List<MatchVote>, now: Long): List<MatchStanding> {
-        val records = HashMap<String, Record>()
-        votes.sortedBy { it.id }.forEach { vote ->
-            val winner = records.getOrPut(vote.winner) { Record(last = vote.at) }
-            val loser = records.getOrPut(vote.loser) { Record(last = vote.at) }
-            val winnerBefore = Glicko2.age(winner.rating, days(winner.last, vote.at))
-            val loserBefore = Glicko2.age(loser.rating, days(loser.last, vote.at))
-            winner.rating = Glicko2.update(winnerBefore, listOf(GameResult(loserBefore, 1.0)), elapsedPeriods = 0.0)
-            loser.rating = Glicko2.update(loserBefore, listOf(GameResult(winnerBefore, 0.0)), elapsedPeriods = 0.0)
-            winner.wins++
-            loser.losses++
-            winner.last = vote.at
-            loser.last = vote.at
+    private class Record(var last: Long, var rating: Rating = Rating(), var wins: Int = 0, var losses: Int = 0) {
+        fun play(opponent: Rating, score: Double, at: Long) {
+            rating = Glicko2.update(ratingAt(at), listOf(GameResult(opponent, score)), elapsedPeriods = 0.0)
+            last = at
         }
-        return records
-            .map { (place, it) -> MatchStanding(place, Glicko2.age(it.rating, days(it.last, now)), it.wins, it.losses) }
-            .sortedWith(compareByDescending<MatchStanding> { it.score }.thenByDescending { it.wins }.thenBy { it.place })
+
+        fun ratingAt(at: Long): Rating = Glicko2.age(rating, (at - last).coerceAtLeast(0) / DAY_MILLIS)
     }
 
-    private fun days(from: Long, to: Long) = (to - from).coerceAtLeast(0) / DAY_MILLIS
+    fun rank(matches: List<MatchVote>, swipes: List<SwipeVote>, now: Long): List<MatchStanding> {
+        val records = HashMap<String, Record>()
+        val latest = swipes.groupBy { it.place }.values.map { own -> own.maxBy { it.id } }
+        (matches + latest).sortedBy { it.id }.forEach { vote ->
+            fun record(place: String) = records.getOrPut(place) { Record(vote.at) }
+            when (vote) {
+                is MatchVote -> {
+                    val winner = record(vote.winner)
+                    val loser = record(vote.loser)
+                    val winnerBefore = winner.ratingAt(vote.at)
+                    winner.play(loser.ratingAt(vote.at), 1.0, vote.at)
+                    loser.play(winnerBefore, 0.0, vote.at)
+                    winner.wins++
+                    loser.losses++
+                }
+                is SwipeVote -> record(vote.place).play(Average, if (vote.liked) 1.0 else 0.0, vote.at)
+                is QuizAnswer -> Unit
+            }
+        }
+        return records
+            .map { (place, record) -> MatchStanding(place, record.ratingAt(now), record.wins, record.losses) }
+            .sortedWith(compareByDescending<MatchStanding> { it.score }.thenByDescending { it.wins }.thenBy { it.place })
+    }
 }
 
 ==> app/src/main/kotlin/io/github/kusl/statequiz/domain/History.kt <==
@@ -3298,6 +3546,12 @@ data class History(
         is QuizAnswer -> copy(answers = answers + event)
         is SwipeVote -> copy(swipes = swipes + event)
         is MatchVote -> copy(matches = matches + event)
+    }
+
+    operator fun minus(event: Event): History = when (event) {
+        is QuizAnswer -> copy(answers = answers.filterNot { it.id == event.id })
+        is SwipeVote -> copy(swipes = swipes.filterNot { it.id == event.id })
+        is MatchVote -> copy(matches = matches.filterNot { it.id == event.id })
     }
 }
 
@@ -3405,6 +3659,7 @@ interface HistoryRepository {
     val failure: StateFlow<String?>
     fun newId(): Uuid7
     fun record(event: Event)
+    fun retract(event: Event)
     suspend fun export(): Backup
     suspend fun preview(backup: Backup): ImportPreview
     suspend fun merge(backup: Backup)
@@ -3455,47 +3710,98 @@ data class Score(
 ==> app/src/main/kotlin/io/github/kusl/statequiz/domain/Selector.kt <==
 package io.github.kusl.statequiz.domain
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 object Selector {
     private const val RESURFACE_CHANCE = 0.3
     private const val RESURFACE_AFTER_MILLIS = 86_400_000L
+    private const val LIKED_AGAIN_CHANCE = 2.0 / 3
     private const val SWIPE_POOL = 12
+    private const val CONTENDER_CHANCE = 0.5
+    private const val NEWCOMERS = 8
     private const val RETURN_CHANCE = 0.6
     private const val ANCHOR_SAMPLE = 6
     private const val OPPONENT_SAMPLE = 24
 
-    fun nextSwipe(places: List<Place>, lastSeen: Map<String, Long>, now: Long, random: Random, exclude: Set<String> = emptySet()): Place {
+    fun nextSwipe(places: List<Place>, standings: Map<String, SwipeStanding>, now: Long, random: Random, exclude: Set<String> = emptySet()): Place {
         require(places.isNotEmpty()) { "No places to swipe" }
         val candidates = places.filterNot { it.id in exclude }.ifEmpty { places }
-        val (seen, fresh) = candidates.partition { it.id in lastSeen }
-        val due = seen.filter { now - lastSeen.getValue(it.id) >= RESURFACE_AFTER_MILLIS }
+        val (seen, fresh) = candidates.partition { it.id in standings }
+        val due = seen.filter { now - standings.getValue(it.id).lastSeen >= RESURFACE_AFTER_MILLIS }
         return when {
-            fresh.isEmpty() -> seen.oldest(lastSeen).random(random)
-            due.isNotEmpty() && random.nextDouble() < RESURFACE_CHANCE -> due.oldest(lastSeen).random(random)
-            else -> fresh.random(random)
+            fresh.isEmpty() -> again(seen, standings, random)
+            due.isNotEmpty() && random.nextDouble() < RESURFACE_CHANCE -> again(due, standings, random)
+            else -> familiar(fresh, 1, random).single()
         }
     }
 
-    private fun List<Place>.oldest(lastSeen: Map<String, Long>) = sortedBy { lastSeen.getValue(it.id) }.take(SWIPE_POOL)
+    private fun again(seen: List<Place>, standings: Map<String, SwipeStanding>, random: Random): Place {
+        val liked = seen.filter { standings.getValue(it.id).liked }
+        val source = if (liked.isNotEmpty() && random.nextDouble() < LIKED_AGAIN_CHANCE) liked else seen
+        return source.sortedBy { standings.getValue(it.id).lastSeen }.take(SWIPE_POOL).random(random)
+    }
 
     fun nextMatch(places: List<Place>, standings: Map<String, MatchStanding>, random: Random, previous: Set<String>? = null): Pair<Place, Place> {
         require(places.size >= 2) { "A match needs two places" }
-        val rated = places.filter { it.id in standings }
-        val source = if (rated.size >= 2 && random.nextDouble() < RETURN_CHANCE) rated else places
+        val (known, fresh) = places.partition { it.id in standings }
         fun rating(place: Place) = standings[place.id]?.rating ?: Rating()
+        fun allowed(a: Place, b: Place) = a.id != b.id && a.label != b.label && setOf(a.id, b.id) != previous
 
-        val anchor = List(ANCHOR_SAMPLE) { source.random(random) }.maxBy { rating(it).deviation }
-        val sample = sample(source, OPPONENT_SAMPLE, random) + sample(places, OPPONENT_SAMPLE, random)
-        val valid = sample.filter { it.id != anchor.id && it.label != anchor.label }
-        val opponent = valid.filterNot { setOf(it.id, anchor.id) == previous }
-            .maxByOrNull { Glicko2.information(rating(anchor), rating(it)) }
-            ?: places.filter { it.id != anchor.id }.random(random)
-        return if (random.nextBoolean()) anchor to opponent else opponent to anchor
+        val contest = if (random.nextDouble() < CONTENDER_CHANCE) contenders(known, fresh, random, ::rating, ::allowed) else null
+        val pair = contest ?: informative(places, known, random, ::rating, ::allowed)
+        return if (random.nextBoolean()) pair else pair.second to pair.first
     }
 
-    private fun sample(places: List<Place>, count: Int, random: Random): List<Place> =
-        if (places.size <= count) places.shuffled(random) else List(count) { places.random(random) }.distinct()
+    private fun contenders(
+        known: List<Place>,
+        fresh: List<Place>,
+        random: Random,
+        rating: (Place) -> Rating,
+        allowed: (Place, Place) -> Boolean,
+    ): Pair<Place, Place>? {
+        val candidates = known + familiar(fresh, NEWCOMERS, random)
+        fun hunch(place: Place) = rating(place).run { this.rating + deviation * random.nextGaussian() }
+        val first = candidates.maxByOrNull(::hunch) ?: return null
+        val second = candidates.filter { allowed(first, it) }.maxByOrNull(::hunch) ?: return null
+        return first to second
+    }
+
+    private fun informative(
+        places: List<Place>,
+        known: List<Place>,
+        random: Random,
+        rating: (Place) -> Rating,
+        allowed: (Place, Place) -> Boolean,
+    ): Pair<Place, Place> {
+        val source = if (known.size >= 2 && random.nextDouble() < RETURN_CHANCE) known else places
+        val anchor = familiar(source, ANCHOR_SAMPLE, random).maxBy { rating(it).deviation }
+        val opponent = (familiar(source, OPPONENT_SAMPLE, random) + familiar(places, OPPONENT_SAMPLE, random))
+            .filter { allowed(anchor, it) }
+            .maxByOrNull { Glicko2.information(rating(anchor), rating(it)) }
+            ?: places.filter { it.id != anchor.id }.random(random)
+        return anchor to opponent
+    }
+
+    private fun familiar(places: List<Place>, count: Int, random: Random): List<Place> {
+        if (places.size <= count) return places.shuffled(random)
+        if (!places.first().isCity) return places.shuffled(random).take(count)
+        val totals = DoubleArray(places.size)
+        var total = 0.0
+        places.forEachIndexed { index, place ->
+            total += sqrt(place.population.toDouble().coerceAtLeast(1.0))
+            totals[index] = total
+        }
+        return List(count) {
+            val found = totals.binarySearch(random.nextDouble() * total)
+            places[(if (found < 0) -found - 1 else found).coerceAtMost(places.lastIndex)]
+        }.distinct()
+    }
+
+    private fun Random.nextGaussian(): Double = sqrt(-2 * ln(1 - nextDouble())) * cos(2 * PI * nextDouble())
 }
 
 ==> app/src/main/kotlin/io/github/kusl/statequiz/domain/Settings.kt <==
@@ -3521,15 +3827,28 @@ data class Settings(
 package io.github.kusl.statequiz.domain
 
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
-data class SwipeStanding(val place: String, val score: Double, val likes: Int, val passes: Int, val lastSeen: Long)
+data class SwipeStanding(val place: String, val score: Double, val likes: Int, val passes: Int, val lastSeen: Long, val strength: Int = 0) {
+    val percent: Int get() = (score * 100).roundToInt()
+    val liked: Boolean get() = score > 0.5
+
+    fun tiesWith(other: SwipeStanding): Boolean = percent == other.percent && strength == other.strength && likes == other.likes
+}
 
 object SwipeRanking {
     const val HALF_LIFE_DAYS = 7.0
     private const val PRIOR = 2.0
     private const val DAY_MILLIS = 86_400_000.0
+    private const val STRENGTH_STEP = 10.0
 
-    fun rank(votes: List<SwipeVote>, now: Long): List<SwipeStanding> = votes
+    private val Order = compareByDescending<SwipeStanding> { it.percent }
+        .thenByDescending { it.strength }
+        .thenByDescending { it.likes }
+        .thenByDescending { it.lastSeen }
+        .thenBy { it.place }
+
+    fun rank(votes: List<SwipeVote>, now: Long, matches: Map<String, MatchStanding> = emptyMap()): List<SwipeStanding> = votes
         .groupBy { it.place }
         .map { (place, own) ->
             val liked = own.filter { it.liked }.sumOf { weight(it.at, now) }
@@ -3540,9 +3859,10 @@ object SwipeRanking {
                 likes = own.count { it.liked },
                 passes = own.count { !it.liked },
                 lastSeen = own.maxOf { it.at },
+                strength = matches[place]?.let { (it.score / STRENGTH_STEP).roundToInt() } ?: 0,
             )
         }
-        .sortedWith(compareByDescending<SwipeStanding> { it.score }.thenByDescending { it.likes }.thenBy { it.place })
+        .sortedWith(Order)
 
     private fun weight(at: Long, now: Long): Double = 2.0.pow(-((now - at).coerceAtLeast(0) / DAY_MILLIS) / HALF_LIFE_DAYS)
 }
@@ -3638,14 +3958,16 @@ fun decimal(value: Double, digits: Int): String = String.format(Locale.US, "%,.$
 
 fun whole(value: Long): String = String.format(Locale.US, "%,d", value)
 
-fun signedPercent(value: Double): String {
-    val text = decimal(abs(value), 1)
+fun signed(value: Double, digits: Int): String {
+    val text = decimal(abs(value), digits)
     return when {
-        text == "0.0" -> "0.0%"
-        value > 0 -> "+$text%"
-        else -> "−$text%"
+        text.none { it in '1'..'9' } -> text
+        value > 0 -> "+$text"
+        else -> "−$text"
     }
 }
+
+fun signedPercent(value: Double): String = "${signed(value, 1)}%"
 
 fun latitudeText(value: Double): String = "${decimal(abs(value), 2)}° ${if (value < 0) "S" else "N"}"
 
@@ -3807,7 +4129,7 @@ class AndroidHaptics(context: Context) : FeedbackChannel {
     private companion object {
         const val NO_REPEAT = -1
 
-                val TouchAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        val TouchAudioAttributes: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
@@ -3939,6 +4261,7 @@ import android.media.SoundPool
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import io.github.kusl.statequiz.logging.Logger
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -3952,6 +4275,7 @@ class SoundPlayer(
 ) : FeedbackChannel, DefaultLifecycleObserver {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val log = Logger("Sound")
     private val directory = File(context.cacheDir, "sfx")
     private val sounds = ConcurrentHashMap<FeedbackEvent, Int>()
     private val loaded = ConcurrentHashMap.newKeySet<Int>()
@@ -3964,7 +4288,7 @@ class SoundPlayer(
                 .build(),
         )
         .build()
-        .apply { setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded += id } }
+        .apply { setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded += id else log.w("Sound $id did not load, status $status") } }
 
     @Volatile private var foreground = false
 
@@ -4002,7 +4326,8 @@ class SoundPlayer(
                     if (!partial.renameTo(file)) return@forEach
                 }
                 sounds[event] = pool.load(file.path, 1)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                log.w("Could not prepare the $event sound", e)
                 sounds.remove(event)
             }
         }
@@ -4148,6 +4473,269 @@ object ToneSynthesizer {
     }
 }
 
+==> app/src/main/kotlin/io/github/kusl/statequiz/logging/LogReport.kt <==
+package io.github.kusl.statequiz.logging
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
+import io.github.kusl.statequiz.BuildConfig
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class LogReport(context: Context, val store: LogStore, private val io: CoroutineDispatcher = Dispatchers.IO) {
+    private val app = context.applicationContext
+
+    suspend fun text(maxChars: Int = Int.MAX_VALUE): String = withContext(io) {
+        store.flush()
+        header() + "\n\n" + store.text(maxChars)
+    }
+
+    suspend fun file(): Uri {
+        val text = text()
+        return withContext(io) {
+            val directory = File(app.cacheDir, "logs").apply { mkdirs() }
+            directory.listFiles()?.forEach(File::delete)
+            val file = File(directory, "state-quiz-log-${FileStamp.format(Instant.now().atZone(ZoneId.systemDefault()))}.txt")
+            file.writeText(text + "\n")
+            FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+        }
+    }
+
+    companion object {
+        const val MIME_TYPE = "text/plain"
+        const val MAX_CLIP_CHARS = 100_000
+        private val FileStamp = DateTimeFormatter.ofPattern("uuuu-MM-dd-HH-mm-ss", Locale.ROOT)
+
+        fun header(): String = listOf(
+            "State Quiz ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})",
+            "Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT}",
+            "${Build.MANUFACTURER} ${Build.MODEL}",
+            "Times are in ${ZoneId.systemDefault()}",
+        ).joinToString("\n")
+
+        fun describeLastExit(context: Context): String? {
+            if (Build.VERSION.SDK_INT < 30) return null
+            val manager = context.getSystemService(ActivityManager::class.java) ?: return null
+            return manager.getHistoricalProcessExitReasons(null, 0, 1).firstOrNull()?.let(::describe)
+        }
+
+        @RequiresApi(30)
+        private fun describe(exit: ApplicationExitInfo): String {
+            val reason = when (exit.reason) {
+                ApplicationExitInfo.REASON_ANR -> "it stopped responding"
+                ApplicationExitInfo.REASON_CRASH -> "it crashed"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "it crashed in native code"
+                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "it failed to start"
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "the phone was low on memory"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "it used too many resources"
+                ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "it was closed or updated"
+                else -> "reason ${exit.reason}"
+            }
+            return listOfNotNull("The last run ended because $reason", exit.description).joinToString(": ")
+        }
+    }
+}
+
+==> app/src/main/kotlin/io/github/kusl/statequiz/logging/LogStore.kt <==
+package io.github.kusl.statequiz.logging
+
+import java.io.File
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class LogEntry(val number: Long, val level: LogLevel, val text: String)
+
+class LogStore(
+    private val directory: File,
+    private val maxFileBytes: Long = 256 * 1024,
+    private val maxEntries: Int = 1_000,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : LogSink {
+    private val writer = Executors.newSingleThreadExecutor { task -> Thread(task, "log-writer").apply { isDaemon = true } }
+    private val current = File(directory, "current.log")
+    private val previous = File(directory, "previous.log")
+    private val recent = ArrayDeque<LogEntry>()
+    private val published = MutableStateFlow<List<LogEntry>>(emptyList())
+    private var count = 0L
+
+    val entries: StateFlow<List<LogEntry>> = published.asStateFlow()
+
+    init {
+        writer.execute(::load)
+    }
+
+    override fun write(level: LogLevel, tag: String, message: String, error: Throwable?) {
+        val at = clock()
+        writer.execute {
+            val body = if (error == null) message else "$message\n${error.stackTraceToString().trimEnd()}"
+            val text = "${stamp(at)} ${level.letter} $tag: ${body.take(MAX_ENTRY_CHARS)}"
+            remember(level, text)
+            publish()
+            save(text)
+        }
+    }
+
+    fun flush(timeoutMillis: Long = 2_000): Boolean = try {
+        writer.submit { }.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        true
+    } catch (_: TimeoutException) {
+        false
+    } catch (_: ExecutionException) {
+        false
+    }
+
+    fun clear() = writer.execute {
+        recent.clear()
+        publish()
+        current.delete()
+        previous.delete()
+    }
+
+    fun text(maxChars: Int = Int.MAX_VALUE): String {
+        val lines = ArrayDeque<String>()
+        var size = 0
+        for (entry in entries.value.asReversed()) {
+            size += entry.text.length + 1
+            if (size > maxChars) break
+            lines.addFirst(entry.text)
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun load() {
+        listOf(previous, current).forEach { file ->
+            val block = StringBuilder()
+            var level: LogLevel? = null
+            fun finish() {
+                level?.let { remember(it, block.toString()) }
+                block.clear()
+            }
+            try {
+                if (file.isFile) {
+                    file.forEachLine { line ->
+                        val start = Start.find(line)
+                        if (start != null) {
+                            finish()
+                            level = LogLevel.entries.first { it.letter == start.groupValues[1].single() }
+                            block.append(line)
+                        } else if (level != null) {
+                            block.append('\n').append(line)
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+                file.delete()
+            }
+            finish()
+        }
+        publish()
+    }
+
+    private fun remember(level: LogLevel, text: String) {
+        recent.addLast(LogEntry(count++, level, text))
+        while (recent.size > maxEntries) recent.removeFirst()
+    }
+
+    private fun publish() {
+        published.value = recent.toList()
+    }
+
+    private fun save(text: String) {
+        try {
+            directory.mkdirs()
+            if (current.length() > maxFileBytes) {
+                previous.delete()
+                current.renameTo(previous)
+            }
+            current.appendText(text + "\n")
+        } catch (e: IOException) {
+            LogcatSink.write(LogLevel.Warn, "Log", "The log could not be saved", e)
+        }
+    }
+
+    private fun stamp(millis: Long) = Stamp.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+
+    private companion object {
+        const val MAX_ENTRY_CHARS = 16_000
+        val Stamp: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS", Locale.ROOT)
+        val Start = Regex("""^\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} ([DIWE]) """)
+    }
+}
+
+class CrashLogger(private val store: LogStore, private val next: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+    override fun uncaughtException(thread: Thread, error: Throwable) {
+        try {
+            Logs.write(LogLevel.Error, "Crash", "The app crashed on the ${thread.name} thread", error)
+            store.flush()
+        } finally {
+            next?.uncaughtException(thread, error)
+        }
+    }
+}
+
+==> app/src/main/kotlin/io/github/kusl/statequiz/logging/Logs.kt <==
+package io.github.kusl.statequiz.logging
+
+import android.util.Log
+
+enum class LogLevel(val priority: Int, val letter: Char) {
+    Debug(Log.DEBUG, 'D'),
+    Info(Log.INFO, 'I'),
+    Warn(Log.WARN, 'W'),
+    Error(Log.ERROR, 'E'),
+}
+
+fun interface LogSink {
+    fun write(level: LogLevel, tag: String, message: String, error: Throwable?)
+}
+
+object Logs {
+    @Volatile private var sinks: List<LogSink> = emptyList()
+
+    fun sendTo(vararg targets: LogSink) {
+        sinks = targets.toList()
+    }
+
+    fun write(level: LogLevel, tag: String, message: String, error: Throwable? = null) = sinks.forEach { it.write(level, tag, message, error) }
+}
+
+class Logger(private val tag: String) {
+    fun d(message: String) = Logs.write(LogLevel.Debug, tag, message)
+    fun i(message: String) = Logs.write(LogLevel.Info, tag, message)
+    fun w(message: String, error: Throwable? = null) = Logs.write(LogLevel.Warn, tag, message, error)
+    fun e(message: String, error: Throwable? = null) = Logs.write(LogLevel.Error, tag, message, error)
+}
+
+object LogcatSink : LogSink {
+    const val TAG = "StateQuiz"
+
+    override fun write(level: LogLevel, tag: String, message: String, error: Throwable?) {
+        val text = if (error == null) "[$tag] $message" else "[$tag] $message\n${error.stackTraceToString()}"
+        Log.println(level.priority, TAG, text)
+    }
+}
+
 ==> app/src/main/kotlin/io/github/kusl/statequiz/ui/App.kt <==
 package io.github.kusl.statequiz.ui
 
@@ -4213,14 +4801,18 @@ import io.github.kusl.statequiz.R
 import io.github.kusl.statequiz.Startup
 import io.github.kusl.statequiz.domain.Atlas
 import io.github.kusl.statequiz.domain.Settings
+import io.github.kusl.statequiz.feedback.FeedbackButton
 import io.github.kusl.statequiz.feedback.FeedbackEvent
 import io.github.kusl.statequiz.feedback.ProvideFeedback
 import io.github.kusl.statequiz.feedback.rememberFeedbackClick
+import io.github.kusl.statequiz.logging.LogReport
+import io.github.kusl.statequiz.logging.Logger
 import io.github.kusl.statequiz.ui.components.AppIcons
 import io.github.kusl.statequiz.ui.components.CelebrationOverlay
 import io.github.kusl.statequiz.ui.components.CelebrationState
 import io.github.kusl.statequiz.ui.components.LabelSize
 import io.github.kusl.statequiz.ui.components.LocalCelebration
+import io.github.kusl.statequiz.ui.components.LogButtons
 import io.github.kusl.statequiz.ui.match.MatchScreen
 import io.github.kusl.statequiz.ui.quiz.QuizScreen
 import io.github.kusl.statequiz.ui.ranks.RanksScreen
@@ -4229,6 +4821,8 @@ import io.github.kusl.statequiz.ui.swipe.SwipeScreen
 import io.github.kusl.statequiz.ui.theme.LocalReduceMotion
 import io.github.kusl.statequiz.ui.theme.StateQuizTheme
 import io.github.kusl.statequiz.ui.theme.rememberPalette
+
+private val log = Logger("Screen")
 
 enum class Tab(@param:StringRes val label: Int, val icon: () -> ImageVector) {
     Quiz(R.string.tab_quiz, { AppIcons.Quiz }),
@@ -4248,8 +4842,8 @@ fun App(container: AppContainer) {
         ProvideFeedback(container.sound, container.haptics, settings) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when (val current = startup) {
-                    Startup.Loading -> Notice(null)
-                    is Startup.Failed -> Notice(current.reason)
+                    Startup.Loading -> Loading()
+                    is Startup.Failed -> Notice(current.reason, container.logs, container::retry)
                     is Startup.Ready -> Home(container, current.atlas, settings)
                 }
             }
@@ -4262,6 +4856,7 @@ private fun SystemBars(settings: Settings) {
     val activity: Activity = LocalActivity.current ?: return
     val palette = rememberPalette(settings.theme)
     LaunchedEffect(activity, palette) {
+        log.i("Theme ${settings.theme}, showing ${if (palette.dark) "dark" else "light"} colors")
         val clear = android.graphics.Color.TRANSPARENT
         val scrim = palette.scheme.background.copy(alpha = 0.8f).toArgb()
         val style = if (palette.dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, scrim)
@@ -4270,18 +4865,22 @@ private fun SystemBars(settings: Settings) {
 }
 
 @Composable
-private fun Notice(problem: String?) {
+private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+
+@Composable
+private fun Notice(problem: String, logs: LogReport, onRetry: () -> Unit) {
+    var message by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        if (problem == null) {
-            CircularProgressIndicator()
-        } else {
-            Text(stringResource(R.string.startup_failed), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            Text(problem, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        }
+        Text(stringResource(R.string.startup_failed), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(problem, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        FeedbackButton(onRetry, Modifier.testTag("retry")) { Text(stringResource(R.string.retry)) }
+        Text(stringResource(R.string.settings_logs), style = MaterialTheme.typography.titleMedium)
+        LogButtons(logs, onMessage = { message = it })
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -4293,6 +4892,7 @@ private fun Home(container: AppContainer, atlas: Atlas, settings: Settings) {
     val failure by container.history.failure.collectAsStateWithLifecycle()
     val failureMessage = stringResource(R.string.history_failed)
 
+    LaunchedEffect(tab) { log.d("Tab $tab") }
     LaunchedEffect(failure) {
         if (failure != null) {
             snackbar.showSnackbar(failureMessage)
@@ -4342,7 +4942,7 @@ private fun Screens(container: AppContainer, atlas: Atlas, settings: Settings, t
             Tab.Swipe -> SwipeScreen(viewModel(factory = factory), atlas, settings.units, modifier)
             Tab.Match -> MatchScreen(viewModel(factory = factory), atlas, modifier)
             Tab.Ranks -> RanksScreen(viewModel(factory = factory), atlas, settings.units, modifier)
-            Tab.Settings -> SettingsScreen(viewModel(factory = factory), atlas, snackbar, modifier)
+            Tab.Settings -> SettingsScreen(viewModel(factory = factory), atlas, container.logs, snackbar, modifier)
         }
     }
 }
@@ -4899,6 +5499,162 @@ object AppIcons {
     }
 }
 
+==> app/src/main/kotlin/io/github/kusl/statequiz/ui/components/Intents.kt <==
+package io.github.kusl.statequiz.ui.components
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import io.github.kusl.statequiz.logging.Logger
+
+private val log = Logger("Intents")
+
+fun Context.shareFile(uri: Uri, mimeType: String, title: String): Boolean {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(null, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    return tryToOpen(Intent.createChooser(send, title))
+}
+
+fun Context.tryToOpen(intent: Intent): Boolean = try {
+    startActivity(intent)
+    true
+} catch (e: ActivityNotFoundException) {
+    log.w("Nothing can open ${intent.action}", e)
+    false
+}
+
+==> app/src/main/kotlin/io/github/kusl/statequiz/ui/components/LogTools.kt <==
+package io.github.kusl.statequiz.ui.components
+
+import android.content.ClipData
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.kusl.statequiz.R
+import io.github.kusl.statequiz.feedback.FeedbackTextButton
+import io.github.kusl.statequiz.feedback.FeedbackTonalButton
+import io.github.kusl.statequiz.logging.LogEntry
+import io.github.kusl.statequiz.logging.LogLevel
+import io.github.kusl.statequiz.logging.LogReport
+import io.github.kusl.statequiz.logging.Logger
+import java.io.IOException
+import kotlinx.coroutines.launch
+
+private val log = Logger("Logs")
+
+@Composable
+fun LogButtons(logs: LogReport, onMessage: suspend (String) -> Unit, extra: @Composable () -> Unit = { }) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val title = stringResource(R.string.settings_logs)
+    val copied = stringResource(R.string.logs_copied)
+    val failed = stringResource(R.string.logs_failed)
+
+    fun copy() = scope.launch {
+        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, logs.text(LogReport.MAX_CLIP_CHARS))))
+        if (Build.VERSION.SDK_INT < 33) onMessage(copied)
+    }
+
+    fun share() = scope.launch {
+        val shared = try {
+            context.shareFile(logs.file(), LogReport.MIME_TYPE, title)
+        } catch (e: IOException) {
+            log.e("Could not write the log file", e)
+            false
+        }
+        if (!shared) onMessage(failed)
+    }
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FeedbackTonalButton({ copy() }, Modifier.testTag("logs-copy")) { Text(stringResource(R.string.logs_copy)) }
+        FeedbackTonalButton({ share() }, Modifier.testTag("logs-share")) { Text(stringResource(R.string.logs_share)) }
+        extra()
+    }
+}
+
+@Composable
+fun LogViewer(logs: LogReport, onMessage: suspend (String) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    LogButtons(logs, onMessage) {
+        FeedbackTextButton({ open = !open }, Modifier.testTag("logs-toggle")) {
+            Text(stringResource(if (open) R.string.logs_hide else R.string.logs_show))
+        }
+    }
+    if (open) LogLines(logs)
+}
+
+@Composable
+private fun LogLines(logs: LogReport) {
+    val entries by logs.store.entries.collectAsStateWithLifecycle()
+    var problems by rememberSaveable { mutableStateOf(false) }
+    val shown = remember(entries, problems) { entries.filter { !problems || it.level >= LogLevel.Warn }.asReversed() }
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChoiceChip(stringResource(R.string.logs_all), !problems, "logs-all") { problems = false }
+        ChoiceChip(stringResource(R.string.logs_problems), problems, "logs-problems") { problems = true }
+        FeedbackTextButton(logs.store::clear, Modifier.testTag("logs-clear"), enabled = entries.isNotEmpty()) {
+            Text(stringResource(R.string.logs_clear))
+        }
+    }
+    if (shown.isEmpty()) {
+        Text(stringResource(R.string.logs_empty), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    SelectionContainer {
+        LazyColumn(
+            Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(12.dp))
+                .testTag("logs-lines"),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(shown, key = LogEntry::number) { entry ->
+                Text(
+                    entry.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (entry.level >= LogLevel.Warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
 ==> app/src/main/kotlin/io/github/kusl/statequiz/ui/components/OutlineArt.kt <==
 package io.github.kusl.statequiz.ui.components
 
@@ -5107,6 +5863,7 @@ fun MatchScreen(viewModel: MatchViewModel, atlas: Atlas, modifier: Modifier = Mo
             when (key) {
                 Key.DirectionLeft, Key.DirectionUp -> pick(matchup.first)
                 Key.DirectionRight, Key.DirectionDown -> pick(matchup.second)
+                Key.U -> viewModel.undo()
                 else -> return@shortcuts false
             }
             true
@@ -5135,8 +5892,13 @@ fun MatchScreen(viewModel: MatchViewModel, atlas: Atlas, modifier: Modifier = Mo
             }
             VersusBadge()
         }
-        FeedbackTextButton(viewModel::skip, Modifier.testTag("skip"), enabled = matchup.picked == null) {
-            Text(stringResource(R.string.match_skip))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FeedbackTextButton(viewModel::undo, Modifier.testTag("undo"), enabled = matchup.canUndo) {
+                Text(stringResource(R.string.undo))
+            }
+            FeedbackTextButton(viewModel::skip, Modifier.testTag("skip"), enabled = matchup.picked == null) {
+                Text(stringResource(R.string.match_skip))
+            }
         }
     }
 
@@ -5175,7 +5937,7 @@ private fun Contender(atlas: Atlas, matchup: Matchup, place: Place, tag: String,
             .testTag(tag),
     ) {
         Column(
-            Modifier.padding(20.dp),
+            Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {
@@ -5206,6 +5968,7 @@ package io.github.kusl.statequiz.ui.match
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.kusl.statequiz.domain.Atlas
+import io.github.kusl.statequiz.domain.History
 import io.github.kusl.statequiz.domain.HistoryRepository
 import io.github.kusl.statequiz.domain.MatchRanking
 import io.github.kusl.statequiz.domain.MatchVote
@@ -5213,6 +5976,7 @@ import io.github.kusl.statequiz.domain.Place
 import io.github.kusl.statequiz.domain.Pool
 import io.github.kusl.statequiz.domain.Selector
 import io.github.kusl.statequiz.domain.SettingsRepository
+import io.github.kusl.statequiz.logging.Logger
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -5226,7 +5990,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class Matchup(val pool: Pool, val first: Place, val second: Place, val picked: Place? = null)
+data class Matchup(val pool: Pool, val first: Place, val second: Place, val picked: Place? = null, val canUndo: Boolean = false)
 
 class MatchViewModel(
     private val atlas: Atlas,
@@ -5236,26 +6000,43 @@ class MatchViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val compute: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
+    private class Round(val vote: MatchVote, val matchup: Matchup)
+
+    private val log = Logger("Match")
+    private val rounds = ArrayDeque<Round>()
     private val state = MutableStateFlow<Matchup?>(null)
     val matchup: StateFlow<Matchup?> = state.asStateFlow()
     private var dealing: Job? = null
 
     init {
         viewModelScope.launch {
-            settings.settings.map { it.matchPool }.distinctUntilChanged().collect { deal(it, 0) }
+            settings.settings.map { it.matchPool }.distinctUntilChanged().collect {
+                rounds.clear()
+                deal(it, 0)
+            }
         }
     }
 
     fun pick(place: Place) {
         val current = state.value?.takeIf { it.picked == null } ?: return
         val other = if (place == current.first) current.second else current.first
-        history.record(MatchVote(history.newId(), winner = place.id, loser = other.id))
-        state.value = current.copy(picked = place)
+        val vote = MatchVote(history.newId(), winner = place.id, loser = other.id)
+        history.record(vote)
+        rounds += Round(vote, current)
+        if (rounds.size > UNDO_LIMIT) rounds.removeFirst()
+        state.value = current.copy(picked = place, canUndo = true)
         deal(current.pool, REVEAL_MILLIS)
     }
 
     fun skip() {
         state.value?.takeIf { it.picked == null }?.let { deal(it.pool, 0) }
+    }
+
+    fun undo() {
+        val last = rounds.removeLastOrNull() ?: return
+        dealing?.cancel()
+        history.retract(last.vote)
+        state.value = last.matchup.copy(canUndo = rounds.isNotEmpty())
     }
 
     fun choosePool(pool: Pool) {
@@ -5266,17 +6047,19 @@ class MatchViewModel(
         dealing?.cancel()
         dealing = viewModelScope.launch {
             val previous = state.value?.let { setOf(it.first.id, it.second.id) }
-            val votes = history.history.value?.matches.orEmpty()
+            val past = history.history.value ?: History()
             val (first, second) = withContext(compute) {
-                val standings = MatchRanking.rank(votes, clock()).associateBy { it.place }
+                val standings = MatchRanking.rank(past.matches, past.swipes, clock()).associateBy { it.place }
                 Selector.nextMatch(atlas.pool(pool), standings, random, previous)
             }
             delay(waitMillis)
-            state.value = Matchup(pool, first, second)
+            log.d("Next pair in $pool is ${first.label} and ${second.label}")
+            state.value = Matchup(pool, first, second, canUndo = rounds.isNotEmpty())
         }
     }
 
     private companion object {
+        const val UNDO_LIMIT = 20
         const val REVEAL_MILLIS = 420L
     }
 }
@@ -5674,6 +6457,8 @@ import io.github.kusl.statequiz.domain.Score
 import io.github.kusl.statequiz.domain.Settings
 import io.github.kusl.statequiz.domain.SettingsRepository
 import io.github.kusl.statequiz.domain.Topic
+import io.github.kusl.statequiz.logging.Logger
+import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -5704,6 +6489,7 @@ class QuizViewModel(
 ) : ViewModel() {
     private class Table(val setup: QuizSetup, val maker: QuestionMaker)
 
+    private val log = Logger("Quiz")
     private val setup = MutableStateFlow<QuizSetup?>(null)
     private val round = MutableStateFlow(Round(null))
     private val recent = ArrayDeque<Set<String>>()
@@ -5783,6 +6569,10 @@ class QuizViewModel(
         if (question != null) {
             recent += question.key
             if (recent.size > REMEMBERED) recent.removeFirst()
+            val gap = String.format(Locale.ROOT, "%.3f", question.separation)
+            log.d("Asked ${setup.topic} in ${setup.pool} at ${setup.difficulty}, ${question.first.label} or ${question.second.label}, separation $gap")
+        } else {
+            log.w("No ${setup.topic} question is possible in ${setup.pool}")
         }
         askedAt = clock()
         round.value = Round(question)
@@ -5849,6 +6639,7 @@ import io.github.kusl.statequiz.R
 import io.github.kusl.statequiz.domain.Atlas
 import io.github.kusl.statequiz.domain.UnitSystem
 import io.github.kusl.statequiz.domain.decimal
+import io.github.kusl.statequiz.domain.signed
 import io.github.kusl.statequiz.feedback.FeedbackEvent
 import io.github.kusl.statequiz.feedback.FeedbackIconButton
 import io.github.kusl.statequiz.feedback.rememberFeedbackClick
@@ -5862,7 +6653,6 @@ import io.github.kusl.statequiz.ui.components.facts
 import io.github.kusl.statequiz.ui.components.focusRing
 import io.github.kusl.statequiz.ui.components.subtitle
 import io.github.kusl.statequiz.ui.theme.LocalVerdictColors
-import kotlin.math.abs
 
 @Composable
 fun RanksScreen(viewModel: RanksViewModel, atlas: Atlas, units: UnitSystem, modifier: Modifier = Modifier) {
@@ -5901,6 +6691,16 @@ fun RanksScreen(viewModel: RanksViewModel, atlas: Atlas, units: UnitSystem, modi
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            current.hint?.let { hint ->
+                item(key = hint) {
+                    Text(
+                        stringResource(if (hint == Hint.TiedLikes) R.string.hint_tied else R.string.hint_early),
+                        Modifier.testTag("hint"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             items(current.entries, key = { it.place.id }) { entry ->
                 EntryCard(atlas, entry, current, units, expanded == entry.place.id) {
                     expanded = entry.place.id.takeUnless { it == expanded }
@@ -5911,6 +6711,8 @@ fun RanksScreen(viewModel: RanksViewModel, atlas: Atlas, units: UnitSystem, modi
 }
 
 private val TabSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp)
+
+private val RankSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 0.5.sp)
 
 private val Board.title: Int
     get() = when (this) {
@@ -5976,7 +6778,7 @@ private fun EntryCard(atlas: Atlas, entry: Entry, state: RanksState, units: Unit
                 if (entry.rank == null) {
                     OutlineArt(atlas, entry.place, Modifier.size(44.dp))
                 } else {
-                    Medal(entry.rank)
+                    Medal(entry)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(entry.place.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -6005,8 +6807,8 @@ private fun EntryCard(atlas: Atlas, entry: Entry, state: RanksState, units: Unit
 }
 
 private fun scoreText(entry: Entry, board: Board): String? = when (board) {
-    Board.Swipes -> entry.swipe?.let { "${decimal(it.score * 100, 0)}%" }
-    Board.Matches -> entry.match?.let { (if (it.score < 0) "−" else "+") + decimal(abs(it.score), 0) }
+    Board.Swipes -> entry.swipe?.let { "${it.percent}%" }
+    Board.Matches -> entry.match?.let { signed(it.score, 0) }
     Board.Explore -> null
 }
 
@@ -6042,20 +6844,26 @@ private fun personal(entry: Entry): List<Pair<String, String>> = listOfNotNull(
 )
 
 @Composable
-private fun Medal(rank: Int) {
+private fun Medal(entry: Entry) {
     val verdict = LocalVerdictColors.current
-    val color = when (rank) {
+    val color = when (entry.medal) {
         1 -> verdict.gold
         2 -> verdict.silver
         3 -> verdict.bronze
         else -> Color.Transparent
     }
     val content = when {
-        rank > 3 -> MaterialTheme.colorScheme.onSurfaceVariant
+        entry.medal == null -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> verdict.right.onAccent
     }
     Box(Modifier.size(44.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-        Text(rank.toString(), style = MaterialTheme.typography.titleMedium, color = content, maxLines = 1)
+        Text(
+            if (entry.sharing > 1) "=${entry.rank}" else "${entry.rank}",
+            style = MaterialTheme.typography.titleMedium,
+            color = content,
+            maxLines = 1,
+            autoSize = RankSize,
+        )
     }
 }
 
@@ -6086,6 +6894,7 @@ import io.github.kusl.statequiz.domain.Place
 import io.github.kusl.statequiz.domain.SwipeRanking
 import io.github.kusl.statequiz.domain.SwipeStanding
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -6104,9 +6913,19 @@ enum class Scope { Places, Cities }
 
 data class Query(val board: Board = Board.Swipes, val scope: Scope = Scope.Places, val text: String = "")
 
-data class Entry(val rank: Int?, val place: Place, val swipe: SwipeStanding? = null, val match: MatchStanding? = null)
+data class Entry(
+    val rank: Int?,
+    val place: Place,
+    val swipe: SwipeStanding? = null,
+    val match: MatchStanding? = null,
+    val sharing: Int = 1,
+) {
+    val medal: Int? get() = rank?.takeIf { it + sharing - 1 <= 3 }
+}
 
-data class RanksState(val query: Query, val entries: List<Entry>, val leader: Double)
+enum class Hint { TiedLikes, EarlyMatches }
+
+data class RanksState(val query: Query, val entries: List<Entry>, val leader: Double, val hint: Hint? = null)
 
 class RanksViewModel(
     private val atlas: Atlas,
@@ -6119,7 +6938,11 @@ class RanksViewModel(
 
     private val standings = history.history.filterNotNull()
         .distinctUntilChangedBy { it.swipes to it.matches }
-        .map { SwipeRanking.rank(it.swipes, clock()) to MatchRanking.rank(it.matches, clock()) }
+        .map { past ->
+            val now = clock()
+            val matches = MatchRanking.rank(past.matches, past.swipes, now)
+            SwipeRanking.rank(past.swipes, now, matches.associateBy { it.place }) to matches.filter { it.played > 0 }
+        }
 
     val state: StateFlow<RanksState?> = combine(choices, standings) { query, (swipes, matches) -> build(query, swipes, matches) }
         .flowOn(compute)
@@ -6141,18 +6964,32 @@ class RanksViewModel(
         val swipeById = swipes.associateBy { it.place }
         val matchById = matches.associateBy { it.place }
         fun entry(rank: Int?, place: Place) = Entry(rank, place, swipeById[place.id], matchById[place.id])
-        fun ranked(ids: List<String>) = ids
-            .mapNotNull(atlas::get)
-            .filter { it.isCity == (query.scope == Scope.Cities) }
-            .mapIndexed { index, place -> entry(index + 1, place) }
+        fun <T> ranked(standings: List<T>, id: (T) -> String, tied: (T, T) -> Boolean): List<Entry> {
+            val shown = standings.mapNotNull { standing ->
+                atlas[id(standing)]?.takeIf { it.isCity == (query.scope == Scope.Cities) }?.let { standing to it }
+            }
+            val starts = shown.indices.filter { it == 0 || !tied(shown[it - 1].first, shown[it].first) }
+            return starts.flatMapIndexed { group, start ->
+                val end = starts.getOrElse(group + 1) { shown.size }
+                shown.subList(start, end).map { (_, place) -> entry(start + 1, place).copy(sharing = end - start) }
+            }
+        }
 
         val entries = when (query.board) {
-            Board.Swipes -> ranked(swipes.map { it.place })
-            Board.Matches -> ranked(matches.map { it.place })
+            Board.Swipes -> ranked(swipes, { it.place }) { a, b -> a.tiesWith(b) }
+            Board.Matches -> ranked(matches, { it.place }) { a, b -> a.score.roundToInt() == b.score.roundToInt() }
             Board.Explore -> explore(query).map { entry(null, it) }
         }
         val leader = if (query.board == Board.Matches) entries.maxOfOrNull { abs(it.match?.score ?: 0.0) } ?: 0.0 else 1.0
-        return RanksState(query, entries, leader)
+        return RanksState(query, entries, leader, hint(query.board, entries))
+    }
+
+    private fun hint(board: Board, entries: List<Entry>): Hint? = when (board) {
+        Board.Swipes -> Hint.TiedLikes.takeIf { entries.firstOrNull()?.run { sharing > 1 && swipe?.liked == true } == true }
+        Board.Matches -> Hint.EarlyMatches.takeIf {
+            entries.isNotEmpty() && entries.take(LEADERS).mapNotNull { it.match?.played }.average() < SETTLED_MATCHES
+        }
+        Board.Explore -> null
     }
 
     private fun explore(query: Query): List<Place> = if (query.text.isBlank()) {
@@ -6162,6 +6999,8 @@ class RanksViewModel(
     }
 
     private companion object {
+        const val LEADERS = 5
+        const val SETTLED_MATCHES = 5
         const val EXPLORED_CITIES = 100
     }
 }
@@ -6170,8 +7009,6 @@ class RanksViewModel(
 package io.github.kusl.statequiz.ui.settings
 
 import android.Manifest
-import android.content.ClipData
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -6201,17 +7038,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kusl.statequiz.BuildConfig
@@ -6230,21 +7068,28 @@ import io.github.kusl.statequiz.feedback.FeedbackOutlinedButton
 import io.github.kusl.statequiz.feedback.FeedbackTextButton
 import io.github.kusl.statequiz.feedback.FeedbackTonalButton
 import io.github.kusl.statequiz.feedback.LocalFeedback
+import io.github.kusl.statequiz.logging.LogReport
 import io.github.kusl.statequiz.ui.backupMessage
 import io.github.kusl.statequiz.ui.components.CardShape
 import io.github.kusl.statequiz.ui.components.ChoiceChip
 import io.github.kusl.statequiz.ui.components.FactList
+import io.github.kusl.statequiz.ui.components.LogViewer
 import io.github.kusl.statequiz.ui.components.SectionTitle
+import io.github.kusl.statequiz.ui.components.shareFile
+import io.github.kusl.statequiz.ui.components.tryToOpen
 import io.github.kusl.statequiz.ui.title
+import kotlinx.coroutines.launch
 
 private const val SOURCE_URL = "https://github.com/kusl/state-quiz"
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, snackbar: SnackbarHostState, modifier: Modifier = Modifier) {
+fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, logs: LogReport, snackbar: SnackbarHostState, modifier: Modifier = Modifier) {
     val current by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val import by viewModel.import.collectAsStateWithLifecycle()
     val readiness by viewModel.readiness.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val openFailed = stringResource(R.string.open_failed)
     var erasing by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(viewModel) {
@@ -6253,6 +7098,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, snackbar: Snackba
     }
     Outcomes(viewModel, snackbar)
 
+    fun warn() {
+        scope.launch { snackbar.showNow(openFailed) }
+    }
+
     val state = current ?: return
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("settings"),
@@ -6260,9 +7109,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, snackbar: Snackba
     ) {
         Look(state.settings, viewModel::change)
         Feel(state.settings, viewModel::change)
-        ContextCapture(state.settings, readiness, viewModel)
+        ContextCapture(state.settings, readiness, viewModel, ::warn)
         Data(state.counts, busy, viewModel) { erasing = true }
-        About(atlas)
+        Section(R.string.settings_logs) {
+            Text(
+                stringResource(R.string.logs_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LogViewer(logs) { snackbar.showNow(it) }
+        }
+        About(atlas, ::warn)
     }
 
     import?.let { pending ->
@@ -6315,24 +7172,19 @@ private fun Outcomes(viewModel: SettingsViewModel, snackbar: SnackbarHostState) 
                 is Outcome.Imported -> resources.getString(R.string.done_imported, outcome.counts.total)
                 is Outcome.Failed -> resources.getString(outcome.cause.backupMessage)
                 is Outcome.Share -> {
-                    context.share(outcome, resources.getString(R.string.data_share))
-                    null
+                    val opened = context.shareFile(outcome.uri, outcome.kind.mimeType, resources.getString(R.string.data_share))
+                    if (opened) null else resources.getString(R.string.open_failed)
                 }
             }
             if (outcome !is Outcome.Failed && outcome !is Outcome.Share) feedback.perform(FeedbackEvent.Success)
-            if (message != null) snackbar.showSnackbar(message)
+            if (message != null) launch { snackbar.showNow(message) }
         }
     }
 }
 
-private fun Context.share(outcome: Outcome.Share, title: String) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = outcome.kind.mimeType
-        putExtra(Intent.EXTRA_STREAM, outcome.uri)
-        clipData = ClipData.newRawUri(null, outcome.uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    startActivity(Intent.createChooser(send, title))
+private suspend fun SnackbarHostState.showNow(message: String) {
+    currentSnackbarData?.dismiss()
+    showSnackbar(message)
 }
 
 @Composable
@@ -6391,7 +7243,7 @@ private fun Toggle(title: Int, hint: Int, checked: Boolean, tag: String, onChang
 }
 
 @Composable
-private fun ContextCapture(settings: Settings, readiness: Readiness, viewModel: SettingsViewModel) = Section(R.string.settings_context) {
+private fun ContextCapture(settings: Settings, readiness: Readiness, viewModel: SettingsViewModel, onOpenFailed: () -> Unit) = Section(R.string.settings_context) {
     val context = LocalContext.current
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.refreshReadiness() }
     fun request() = permissions.launch(
@@ -6418,7 +7270,8 @@ private fun ContextCapture(settings: Settings, readiness: Readiness, viewModel: 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FeedbackTonalButton({ request() }) { Text(stringResource(R.string.ready_allow)) }
             FeedbackTextButton({
-                context.startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                val details = Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                if (!context.tryToOpen(details)) onOpenFailed()
             }) { Text(stringResource(R.string.ready_settings)) }
         }
     }
@@ -6478,8 +7331,11 @@ private val BackupKind.hint: Int
     }
 
 @Composable
-private fun About(atlas: Atlas) = Section(R.string.settings_about) {
-    val links = LocalUriHandler.current
+private fun About(atlas: Atlas, onOpenFailed: () -> Unit) = Section(R.string.settings_about) {
+    val context = LocalContext.current
+    fun open(url: String) {
+        if (!context.tryToOpen(Intent(Intent.ACTION_VIEW, url.toUri()))) onOpenFailed()
+    }
     val provenance = atlas.provenance
     val rows = provenance.sources.map { it.name to it.vintage }
     Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
@@ -6491,8 +7347,8 @@ private fun About(atlas: Atlas) = Section(R.string.settings_about) {
     FactList(rows)
     Text(stringResource(R.string.about_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FeedbackTextButton({ links.openUri(SOURCE_URL) }) { Text(stringResource(R.string.about_source)) }
-        FeedbackTextButton({ links.openUri("$SOURCE_URL/blob/main/LICENSE") }) { Text(stringResource(R.string.about_license)) }
+        FeedbackTextButton({ open(SOURCE_URL) }) { Text(stringResource(R.string.about_source)) }
+        FeedbackTextButton({ open("$SOURCE_URL/blob/main/LICENSE") }) { Text(stringResource(R.string.about_license)) }
     }
 }
 
@@ -6513,6 +7369,7 @@ import io.github.kusl.statequiz.domain.HistoryRepository
 import io.github.kusl.statequiz.domain.ImportPreview
 import io.github.kusl.statequiz.domain.Settings
 import io.github.kusl.statequiz.domain.SettingsRepository
+import io.github.kusl.statequiz.logging.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -6543,6 +7400,7 @@ class SettingsViewModel(
     private val files: BackupFiles,
     private val capturer: SnapshotCapturer,
 ) : ViewModel() {
+    private val log = Logger("Settings")
     private val working = MutableStateFlow(false)
     private val pending = MutableStateFlow<PendingImport?>(null)
     private val sensing = MutableStateFlow(capturer.readiness())
@@ -6568,6 +7426,7 @@ class SettingsViewModel(
         try {
             launch()
         } catch (e: ActivityNotFoundException) {
+            log.w("No file picker", e)
             results.trySend(Outcome.Failed(e))
         }
     }
@@ -6613,6 +7472,7 @@ class SettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log.e("The backup work failed", e)
                 results.send(Outcome.Failed(e))
             } finally {
                 working.value = false
@@ -6680,6 +7540,7 @@ import io.github.kusl.statequiz.domain.UnitSystem
 import io.github.kusl.statequiz.domain.whole
 import io.github.kusl.statequiz.feedback.FeedbackButton
 import io.github.kusl.statequiz.feedback.FeedbackEvent
+import io.github.kusl.statequiz.feedback.FeedbackTextButton
 import io.github.kusl.statequiz.feedback.LocalFeedback
 import io.github.kusl.statequiz.ui.components.AppIcons
 import io.github.kusl.statequiz.ui.components.CardShape
@@ -6716,6 +7577,7 @@ fun SwipeScreen(viewModel: SwipeViewModel, atlas: Atlas, units: UnitSystem, modi
             when (key) {
                 Key.DirectionLeft -> ask(false)
                 Key.DirectionRight -> ask(true)
+                Key.U -> if (request == null) viewModel.undo()
                 else -> return@shortcuts false
             }
             true
@@ -6723,7 +7585,12 @@ fun SwipeScreen(viewModel: SwipeViewModel, atlas: Atlas, units: UnitSystem, modi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        MenuChip(deck.pool.title(atlas), "menu-pool") { choosing = true }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MenuChip(deck.pool.title(atlas), "menu-pool") { choosing = true }
+            FeedbackTextButton(viewModel::undo, Modifier.testTag("undo"), enabled = deck.canUndo && request == null) {
+                Text(stringResource(R.string.undo))
+            }
+        }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().widthIn(max = 520.dp), contentAlignment = Alignment.Center) {
             val width = with(LocalDensity.current) { maxWidth.toPx() }
             CardFace(atlas, deck.next, units, Modifier.fillMaxSize().padding(top = 20.dp, start = 14.dp, end = 14.dp).clearAndSetSemantics { })
@@ -6876,7 +7743,9 @@ import io.github.kusl.statequiz.domain.Place
 import io.github.kusl.statequiz.domain.Pool
 import io.github.kusl.statequiz.domain.Selector
 import io.github.kusl.statequiz.domain.SettingsRepository
+import io.github.kusl.statequiz.domain.SwipeRanking
 import io.github.kusl.statequiz.domain.SwipeVote
+import io.github.kusl.statequiz.logging.Logger
 import kotlin.random.Random
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -6885,7 +7754,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-data class Deck(val pool: Pool, val top: Place, val next: Place, val turn: Int = 0)
+data class Deck(val pool: Pool, val top: Place, val next: Place, val turn: Int = 0, val canUndo: Boolean = false)
 
 class SwipeViewModel(
     private val atlas: Atlas,
@@ -6894,12 +7763,17 @@ class SwipeViewModel(
     private val random: Random = Random.Default,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
+    private class Turn(val vote: SwipeVote, val place: Place)
+
+    private val log = Logger("Swipe")
     private val state = MutableStateFlow<Deck?>(null)
+    private val turns = ArrayDeque<Turn>()
     val deck: StateFlow<Deck?> = state.asStateFlow()
 
     init {
         viewModelScope.launch {
             settings.settings.map { it.swipePool }.distinctUntilChanged().collect { pool ->
+                turns.clear()
                 val top = draw(pool, emptySet())
                 state.value = Deck(pool, top, draw(pool, setOf(top.id)), (state.value?.turn ?: -1) + 1)
             }
@@ -6908,8 +7782,24 @@ class SwipeViewModel(
 
     fun vote(liked: Boolean) {
         val deck = state.value ?: return
-        history.record(SwipeVote(history.newId(), deck.top.id, liked))
-        state.value = deck.copy(top = deck.next, next = draw(deck.pool, setOf(deck.top.id, deck.next.id)), turn = deck.turn + 1)
+        val vote = SwipeVote(history.newId(), deck.top.id, liked)
+        history.record(vote)
+        turns += Turn(vote, deck.top)
+        if (turns.size > UNDO_LIMIT) turns.removeFirst()
+        state.value = deck.copy(
+            top = deck.next,
+            next = draw(deck.pool, setOf(deck.top.id, deck.next.id)),
+            turn = deck.turn + 1,
+            canUndo = true,
+        )
+    }
+
+    fun undo() {
+        val deck = state.value ?: return
+        val last = turns.removeLastOrNull() ?: return
+        history.retract(last.vote)
+        val next = if (deck.top == last.place) deck.next else deck.top
+        state.value = deck.copy(top = last.place, next = next, turn = deck.turn + 1, canUndo = turns.isNotEmpty())
     }
 
     fun choosePool(pool: Pool) {
@@ -6917,8 +7807,13 @@ class SwipeViewModel(
     }
 
     private fun draw(pool: Pool, exclude: Set<String>): Place {
-        val lastSeen = history.history.value?.swipes.orEmpty().associate { it.place to it.at }
-        return Selector.nextSwipe(atlas.pool(pool), lastSeen, clock(), random, exclude)
+        val now = clock()
+        val standings = SwipeRanking.rank(history.history.value?.swipes.orEmpty(), now).associateBy { it.place }
+        return Selector.nextSwipe(atlas.pool(pool), standings, now, random, exclude).also { log.d("Next card in $pool is ${it.label}") }
+    }
+
+    private companion object {
+        const val UNDO_LIMIT = 20
     }
 }
 
@@ -7129,6 +8024,9 @@ private val ContrastVerdict = VerdictColors(
 <resources>
     <string name="app_name">State Quiz</string>
     <string name="cancel">Cancel</string>
+    <string name="undo">Undo</string>
+    <string name="retry">Try again</string>
+    <string name="open_failed">No app on this phone can open that</string>
     <string name="startup_failed">State Quiz could not open its data</string>
     <string name="history_failed">Your last action could not be saved</string>
 
@@ -7245,6 +8143,8 @@ private val ContrastVerdict = VerdictColors(
     <string name="empty_swipes">Swipe a few places and your favorites show up here.</string>
     <string name="empty_matches">Pick winners in Match and your ranking shows up here.</string>
     <string name="empty_explore">No place matches that search.</string>
+    <string name="hint_tied">Some places are tied. Pick winners in Match to break the ties.</string>
+    <string name="hint_early">This is an early ranking. The top places can still move until each has had about five matches.</string>
     <string name="explore_hint">Search states and cities</string>
     <string name="explore_clear">Clear search</string>
     <string name="rating_range">%1$s ± %2$s</string>
@@ -7311,9 +8211,22 @@ private val ContrastVerdict = VerdictColors(
     <string name="backup_large">That file is too large to be a backup</string>
     <string name="backup_failed">That did not work. Nothing was changed.</string>
 
+    <string name="settings_logs">Logs</string>
+    <string name="logs_hint">What the app did lately, for finding out what went wrong. Logs stay on this phone until you share them. They name the places you were shown, but not your choices, location or readings.</string>
+    <string name="logs_show">Show logs</string>
+    <string name="logs_hide">Hide logs</string>
+    <string name="logs_all">All</string>
+    <string name="logs_problems">Problems only</string>
+    <string name="logs_empty">Nothing to show</string>
+    <string name="logs_copy">Copy</string>
+    <string name="logs_share">Share</string>
+    <string name="logs_clear">Clear</string>
+    <string name="logs_copied">Logs copied</string>
+    <string name="logs_failed">The logs could not be shared</string>
+
     <string name="settings_about">About</string>
     <string name="about_version">Version %1$s</string>
-    <string name="about_data">Data checked %1$s: %2$d states and territories, %3$d cities</string>
+    <string name="about_data">Data updated %1$s: %2$d states and territories, %3$d cities</string>
     <string name="about_notice">Data comes from the U.S. Census Bureau, which does not endorse or certify this app. State Quiz comes with no warranty and is free software under the GNU AGPL, version 3 or later.</string>
     <string name="about_source">Source code</string>
     <string name="about_license">License</string>
@@ -7350,11 +8263,13 @@ private val ContrastVerdict = VerdictColors(
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="exports" path="exports/" />
+    <cache-path name="logs" path="logs/" />
 </paths>
 
 ==> app/src/test/kotlin/io/github/kusl/statequiz/Fakes.kt <==
 package io.github.kusl.statequiz
 
+import androidx.core.content.FileProvider
 import io.github.kusl.statequiz.domain.Backup
 import io.github.kusl.statequiz.domain.Event
 import io.github.kusl.statequiz.domain.EventCounts
@@ -7367,6 +8282,9 @@ import io.github.kusl.statequiz.domain.SettingsRepository
 import io.github.kusl.statequiz.domain.Uuid7
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import org.robolectric.util.ReflectionHelpers
+
+fun forgetFileProviderFolders() = ReflectionHelpers.getStaticField<MutableMap<*, *>>(FileProvider::class.java, "sCache").clear()
 
 class FakeSettings(initial: Settings = Settings()) : SettingsRepository {
     override val settings = MutableStateFlow(initial)
@@ -7384,6 +8302,10 @@ class FakeHistory(initial: History = History()) : HistoryRepository {
 
     override fun record(event: Event) {
         history.value = current + event
+    }
+
+    override fun retract(event: Event) {
+        history.value = current - event
     }
 
     override suspend fun export() = Backup(newId(), "test", current.events.map { Recorded(it) })
@@ -7613,6 +8535,7 @@ class DataStoreSettingsTest {
 package io.github.kusl.statequiz.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
@@ -7636,8 +8559,12 @@ import io.github.kusl.statequiz.domain.SensorReading
 import io.github.kusl.statequiz.domain.SwipeVote
 import io.github.kusl.statequiz.domain.Uuid7Generator
 import io.github.kusl.statequiz.id
+import io.github.kusl.statequiz.logging.Logger
+import io.github.kusl.statequiz.logging.Logs
 import java.io.File
+import java.io.InputStream
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -7646,8 +8573,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -7729,6 +8658,226 @@ class HistoryStorageTest {
         SqliteBackup.write(database, backup)
         val content = database.readBytes()
         assertEquals(BackupProblem.Damaged, problem(content.copyOf(content.size / 2)))
+    }
+
+    @Test
+    fun undoRemovesAnEventThatIsStillBeingSaved() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val repository = RoomHistoryRepository(database.historyDao(), Uuid7Generator(System::currentTimeMillis, Random::nextLong), "test", scope) {
+            release.await()
+            snapshot
+        }
+        repository.history.filterNotNull().first()
+        repository.record(events[2].event)
+        repository.retract(events[2].event)
+        assertEquals(0, repository.history.value?.size)
+        assertEquals(0, repository.export().events.size)
+        repository.merge(backup)
+        events.forEach { repository.retract(it.event) }
+        assertEquals(0, repository.export().events.size)
+        assertNull(repository.failure.value)
+    }
+
+    @Test
+    fun aFailedCaptureStillSavesTheEvent() = runBlocking {
+        val repository = RoomHistoryRepository(database.historyDao(), Uuid7Generator(System::currentTimeMillis, Random::nextLong), "test", scope) {
+            error("no sensors")
+        }
+        repository.history.filterNotNull().first()
+        repository.record(events[1].event)
+        assertEquals(listOf(events[1]), repository.export().events)
+        assertNull(repository.failure.value)
+    }
+
+    @Test
+    fun aBrokenDatabaseIsReportedAndCanBeOpenedAgain() = runBlocking {
+        val file = app.getDatabasePath("history.db").apply { resolve("blocker").mkdirs() }
+        val broken = Room.databaseBuilder<HistoryDatabase>(app, "history.db").setDriver(AndroidSQLiteDriver()).build()
+        val repository = RoomHistoryRepository(broken.historyDao(), Uuid7Generator(System::currentTimeMillis, Random::nextLong), "test", scope) { null }
+        repository.failure.filterNotNull().first()
+        file.deleteRecursively()
+        repository.load()
+        assertEquals(0, repository.history.filterNotNull().first().size)
+        assertNull(repository.failure.value)
+        broken.close()
+    }
+
+    @Test
+    fun filesThatCannotBeBackupsAreRejectedWithoutReadingThemWhole() {
+        val files = BackupFiles(app)
+        fun problem(input: InputStream) = assertThrows(BackupException::class.java) { files.load(input) }.problem
+        assertEquals(BackupProblem.NotABackup, problem(ByteArray(1_000_000) { 1 }.inputStream()))
+        assertEquals(BackupProblem.NotABackup, problem(ByteArray(0).inputStream()))
+        val endless = object : InputStream() {
+            override fun read() = 1
+
+            override fun read(target: ByteArray, offset: Int, length: Int) = length
+        }
+        assertEquals(BackupProblem.TooLarge, problem(endless))
+        assertEquals(backup, files.load(("\uFEFF\n" + JsonBackup.encode(backup)).byteInputStream()))
+        assertTrue(app.cacheDir.listFiles().orEmpty().none { it.name.startsWith("import") })
+    }
+
+    @Test
+    fun logsNeverHoldChoicesOrReadings() = runBlocking {
+        val log = StringBuffer()
+        Logs.sendTo({ _, _, message, error -> log.append(message).append(error?.stackTraceToString().orEmpty()).append('\n') })
+        val repository = repository(snapshot)
+        repository.history.filterNotNull().first()
+        events.forEach { repository.record(it.event) }
+        repository.export()
+        val json = JsonBackup.encode(backup)
+        listOf(json.replace("38.9", "\"38.9x\""), json.replace("\"liked\": true", "\"liked\": 38.9")).forEach { damaged ->
+            val error = assertThrows(BackupException::class.java) { BackupFiles(app).load(damaged.byteInputStream()) }
+            assertEquals(BackupProblem.Damaged, error.problem)
+            Logger("Test").e("Import failed", error)
+        }
+        val file = File(app.cacheDir, "context.db")
+        SqliteBackup.write(file, backup)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("UPDATE swipes SET context = replace(context, '38.9', '\"38.9x\"')")
+        }
+        Logger("Test").e("Import failed", assertThrows(BackupException::class.java) { BackupFiles(app).load(file.inputStream()) })
+        Logs.sendTo()
+        assertTrue(log.contains("Saved SwipeVote"))
+        assertTrue(log.toString(), log.contains("Unreadable JSON at $.location.latitude") || log.contains("Unreadable JSON at $.latitude"))
+        listOf("38.9", "12.5", "liked=", "winner").forEach { assertFalse("$it is in the log:\n$log", log.contains(it)) }
+    }
+}
+
+==> app/src/test/kotlin/io/github/kusl/statequiz/data/SnapshotCapturerTest.kt <==
+package io.github.kusl.statequiz.data
+
+import android.Manifest
+import android.app.Application
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.BatteryManager
+import android.os.SystemClock
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.kusl.statequiz.data.capture.SnapshotCapturer
+import io.github.kusl.statequiz.domain.CaptureStatus
+import io.github.kusl.statequiz.domain.SensorKind
+import java.time.Duration
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.SensorEventBuilder
+import org.robolectric.shadows.ShadowSensor
+import org.robolectric.shadows.ShadowSystemClock
+
+@RunWith(AndroidJUnit4::class)
+class SnapshotCapturerTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val locations = shadowOf(app.getSystemService(LocationManager::class.java))
+    private val sensors = shadowOf(app.getSystemService(SensorManager::class.java))
+    private val capturer = SnapshotCapturer(app)
+
+    private fun allow() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACTIVITY_RECOGNITION)
+        locations.setLocationEnabled(true)
+        locations.setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+    }
+
+    private fun fix(minutesOld: Long = 0) = Location(LocationManager.GPS_PROVIDER).apply {
+        latitude = 38.9
+        longitude = -77.0
+        accuracy = 5f
+        altitude = 10.0
+        speed = 1f
+        bearing = 90f
+        time = 1_790_000_000_000
+        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos() - Duration.ofMinutes(minutesOld).toNanos()
+    }
+
+    @Test
+    fun nothingIsReadWithoutPermission() = runTest {
+        val snapshot = capturer.capture()
+        assertEquals(CaptureStatus.PermissionDenied, snapshot.location.status)
+        assertEquals(SensorKind.entries, snapshot.sensors.map { it.sensor })
+        assertTrue(snapshot.sensors.all { it.status == CaptureStatus.Unavailable })
+        assertEquals(CaptureStatus.PermissionDenied, capturer.readiness().location)
+        assertEquals(0, capturer.readiness().sensors)
+    }
+
+    @Test
+    fun locationThatIsTurnedOffIsReported() = runTest {
+        allow()
+        locations.setLocationEnabled(false)
+        assertEquals(CaptureStatus.ServicesDisabled, capturer.capture().location.status)
+    }
+
+    @Test
+    fun aMissingFixIsNotWaitedForAgainRightAway() = runTest {
+        allow()
+        repeat(10) { assertEquals(CaptureStatus.Timeout, capturer.capture().location.status) }
+        assertTrue("Waited $currentTime ms", currentTime in 5_000L..6_000L)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(31))
+        capturer.capture()
+        assertTrue("Waited $currentTime ms", currentTime >= 10_000L)
+    }
+
+    @Test
+    fun aRecentFixIsUsedWhenThereIsNoNewOne() = runTest {
+        allow()
+        locations.setLastKnownLocation(LocationManager.GPS_PROVIDER, fix(minutesOld = 2))
+        val reading = capturer.capture().location
+        assertEquals(CaptureStatus.Captured, reading.status)
+        assertEquals(38.9, checkNotNull(reading.latitude), 1e-9)
+        assertEquals(90.0, checkNotNull(reading.bearingDegrees), 1e-9)
+        val waited = currentTime
+        capturer.prefetchLocation()
+        assertEquals(waited, currentTime)
+        assertEquals(CaptureStatus.Captured, capturer.readiness().location)
+    }
+
+    private fun captureWith(type: Int, vararg values: Float) = runBlocking {
+        val sensor = ShadowSensor.newInstance(type)
+        sensors.addSensor(sensor)
+        val pending = async { capturer.capture() }
+        while (!pending.isCompleted) {
+            sensors.sendSensorEventToListeners(SensorEventBuilder.newBuilder().setSensor(sensor).setValues(values).build())
+            yield()
+        }
+        sensors.removeSensor(sensor)
+        pending.await().sensors.filterNot { it.status == CaptureStatus.Unavailable }.associateBy { it.sensor }
+    }
+
+    @Test
+    fun eachSensorIsRead() {
+        allow()
+        locations.setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+        assertEquals(CaptureStatus.Captured, capturer.readiness().location)
+        assertEquals(listOf(12.5), captureWith(Sensor.TYPE_LIGHT, 12.5f).getValue(SensorKind.Light).values)
+        val turned = captureWith(Sensor.TYPE_ROTATION_VECTOR, 0f, 0f, 0f, 1f)
+        assertEquals(setOf(SensorKind.RotationVector, SensorKind.Orientation), turned.keys)
+        assertEquals(3, turned.getValue(SensorKind.Orientation).values.size)
+        assertEquals(CaptureStatus.Error, captureWith(Sensor.TYPE_ROTATION_VECTOR, 1f).getValue(SensorKind.Orientation).status)
+        assertEquals(CaptureStatus.Error, captureWith(Sensor.TYPE_PRESSURE, Float.NaN).getValue(SensorKind.Pressure).status)
+    }
+
+    @Test
+    fun theStepCounterNeedsPermission() {
+        assertEquals(CaptureStatus.PermissionDenied, captureWith(Sensor.TYPE_STEP_COUNTER, 5f).getValue(SensorKind.StepCounter).status)
+        allow()
+        locations.setProviderEnabled(LocationManager.GPS_PROVIDER, false)
+        assertEquals(CaptureStatus.Captured, captureWith(Sensor.TYPE_STEP_COUNTER, 5f).getValue(SensorKind.StepCounter).status)
+    }
+
+    @Test
+    fun theBatteryLevelIsRead() = runTest {
+        shadowOf(app.getSystemService(BatteryManager::class.java)).setIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY, 80)
+        assertEquals(80, capturer.capture().battery.percent)
     }
 }
 
@@ -7962,7 +9111,15 @@ package io.github.kusl.statequiz.domain
 import io.github.kusl.statequiz.DAY
 import io.github.kusl.statequiz.START
 import io.github.kusl.statequiz.id
+import io.github.kusl.statequiz.state
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sqrt
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -7987,8 +9144,8 @@ class RankingTest {
     @Test
     fun uncertaintyShrinksWithGamesAndGrowsWithTime() {
         val votes = List(30) { MatchVote(id(it), "AA", if (it % 2 == 0) "AB" else "AC") }
-        val fresh = MatchRanking.rank(votes, START + 1_000)
-        val stale = MatchRanking.rank(votes, START + 2_000 * DAY)
+        val fresh = MatchRanking.rank(votes, emptyList(), START + 1_000)
+        val stale = MatchRanking.rank(votes, emptyList(), START + 2_000 * DAY)
         assertEquals("AA", fresh.first().place)
         assertTrue(fresh.first().rating.deviation < 200)
         assertTrue(stale.first().rating.deviation > fresh.first().rating.deviation)
@@ -8001,7 +9158,7 @@ class RankingTest {
     fun oneLuckyWinDoesNotBeatALongRecord() {
         val proven = List(20) { MatchVote(id(it), "AA", "B$it") }
         val lucky = MatchVote(id(50), "ZZ", "YY")
-        val order = MatchRanking.rank(proven + lucky, START + 100).map { it.place }
+        val order = MatchRanking.rank(proven + lucky, emptyList(), START + 100).map { it.place }
         assertEquals("AA", order.first())
         assertTrue(order.indexOf("ZZ") > 0)
     }
@@ -8009,7 +9166,7 @@ class RankingTest {
     @Test
     fun matchOrderDoesNotDependOnInputOrder() {
         val votes = List(40) { MatchVote(id(it), "P${it % 5}", "P${(it % 5 + 1 + it % 3) % 5}") }.filter { it.winner != it.loser }
-        assertEquals(MatchRanking.rank(votes, START + 100), MatchRanking.rank(votes.shuffled(), START + 100))
+        assertEquals(MatchRanking.rank(votes, emptyList(), START + 100), MatchRanking.rank(votes.shuffled(), emptyList(), START + 100))
     }
 
     @Test
@@ -8034,6 +9191,51 @@ class RankingTest {
         assertEquals(2.5 / 4.5, SwipeRanking.rank(vote, START + 7 * DAY).single().score, 1e-9)
         assertEquals(3.0 / 5, SwipeRanking.rank(vote, START - 7 * DAY).single().score, 1e-9)
     }
+
+    @Test
+    fun theLatestSwipeCountsAsOneMatchAgainstAnAveragePlace() {
+        val swipes = listOf(swipe(1, "AA", false), swipe(2, "AA", true), swipe(3, "AB", false))
+        val standings = MatchRanking.rank(emptyList(), swipes, START + 100)
+        assertEquals(listOf("AA", "AB"), standings.map { it.place })
+        assertEquals(1500.0, standings.map { it.rating.rating }.average(), 0.5)
+        assertEquals(0, standings.sumOf { it.played })
+        assertEquals(standings.first().rating.rating, MatchRanking.rank(emptyList(), swipes.takeLast(2), START + 100).first().rating.rating, 0.5)
+    }
+
+    @Test
+    fun winsBreakTiesBetweenPlacesLikedOnce() {
+        val swipes = listOf("AA", "AB", "AC").mapIndexed { index, place -> swipe(index, place, true) }
+        val untouched = SwipeRanking.rank(swipes, START + 100)
+        assertTrue(untouched.all { it.tiesWith(untouched.first()) })
+        val matches = listOf(MatchVote(id(10), "AC", "AB"))
+        val standings = MatchRanking.rank(matches, swipes, START + 100).associateBy { it.place }
+        val ranked = SwipeRanking.rank(swipes, START + 100, standings)
+        assertEquals(listOf("AC", "AA", "AB"), ranked.map { it.place })
+        assertFalse(ranked[0].tiesWith(ranked[1]))
+    }
+
+    @Test
+    fun aFewSwipesAndMatchesFindTheFavorites() {
+        val places = List(56) { state(it) }
+        val quality = List(40) { seed ->
+            val random = Random(seed)
+            val taste = places.associate { it.id to 250 * gaussian(random) }
+            fun prefers(gap: Double) = random.nextDouble() < 1 / (1 + 10.0.pow(-gap / 400))
+            val swipes = places.mapIndexed { index, place -> swipe(index, place.id, prefers(taste.getValue(place.id))) }
+            var matches = emptyList<MatchVote>()
+            repeat(30) {
+                val standings = MatchRanking.rank(matches, swipes, START + 1_000).associateBy { it.place }
+                val (a, b) = Selector.nextMatch(places, standings, random)
+                val first = prefers(taste.getValue(a.id) - taste.getValue(b.id))
+                matches = matches + MatchVote(id(100 + it), if (first) a.id else b.id, if (first) b.id else a.id)
+            }
+            val top = MatchRanking.rank(matches, swipes, START + 1_000).filter { it.played > 0 }.take(5)
+            top.map { taste.getValue(it.place) / 250 }.average()
+        }.average()
+        assertTrue("The top five are $quality deviations above average", quality > 0.9)
+    }
+
+    private fun gaussian(random: Random) = sqrt(-2 * ln(1 - random.nextDouble())) * cos(2 * PI * random.nextDouble())
 }
 
 ==> app/src/test/kotlin/io/github/kusl/statequiz/domain/SelectorTest.kt <==
@@ -8041,6 +9243,7 @@ package io.github.kusl.statequiz.domain
 
 import io.github.kusl.statequiz.DAY
 import io.github.kusl.statequiz.START
+import io.github.kusl.statequiz.city
 import io.github.kusl.statequiz.state
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -8051,9 +9254,11 @@ import org.junit.Test
 class SelectorTest {
     private val places = List(20) { state(it) }
 
+    private fun seen(place: String, liked: Boolean = false, at: Long = START) = SwipeStanding(place, if (liked) 0.6 else 0.4, 0, 0, at)
+
     @Test
     fun unseenPlacesComeFirstWhenNothingIsDue() {
-        val seen = places.take(15).associate { it.id to START }
+        val seen = places.take(15).associate { it.id to seen(it.id) }
         repeat(100) {
             assertTrue(Selector.nextSwipe(places, seen, START + 1_000, Random(it)).id !in seen)
         }
@@ -8061,7 +9266,7 @@ class SelectorTest {
 
     @Test
     fun oldSwipesComeBackBeforeEverythingHasBeenSeen() {
-        val seen = places.take(5).associate { it.id to START }
+        val seen = places.take(5).associate { it.id to seen(it.id) }
         val next = List(300) { Selector.nextSwipe(places, seen, START + 5 * DAY, Random(it)).id }
         val returning = next.count { it in seen }
         assertTrue("$returning", returning in 60..120)
@@ -8087,10 +9292,39 @@ class SelectorTest {
     @Test
     fun ratedPlacesMeetAgainInAHugePool() {
         val votes = List(10) { MatchVote(io.github.kusl.statequiz.id(it), "AA", "A${'B' + it}") }
-        val standings = MatchRanking.rank(votes, START + DAY).associateBy { it.place }
+        val standings = MatchRanking.rank(votes, emptyList(), START + DAY).associateBy { it.place }
         val pool = List(600) { state(it) }
         val again = List(300) { Selector.nextMatch(pool, standings, Random(it)) }.count { (a, b) -> a.id in standings || b.id in standings }
         assertTrue("$again", again > 120)
+    }
+
+    @Test
+    fun likedPlacesComeBackMoreOften() {
+        val seen = places.associate { it.id to seen(it.id, liked = it.id < "AF") }
+        val liked = List(300) { Selector.nextSwipe(places, seen, START, Random(it)).id }.count { it < "AF" }
+        assertTrue("$liked", liked > 200)
+    }
+
+    @Test
+    fun wellKnownCitiesAreDealtFirst() {
+        val cities = List(1_000) { city(it, population = if (it < 10) 1_000_000L else 100L) }
+        val famous = List(300) { Selector.nextSwipe(cities, emptyMap(), START, Random(it)) }.count { it.population > 100 }
+        assertTrue("$famous", famous in 100..250)
+    }
+
+    @Test
+    fun favoritesMeetEachOther() {
+        val swipes = places.mapIndexed { index, place -> SwipeVote(io.github.kusl.statequiz.id(index), place.id, index < 4) }
+        val standings = MatchRanking.rank(emptyList(), swipes, START + 100).associateBy { it.place }
+        val pairs = List(400) { Selector.nextMatch(places, standings, Random(it)) }
+        val between = pairs.count { (a, b) -> a.id <= "AD" && b.id <= "AD" }
+        assertTrue("$between", between > 30)
+    }
+
+    @Test
+    fun aPairIsAlwaysPossible() = repeat(50) {
+        val (a, b) = Selector.nextMatch(places.take(2), emptyMap(), Random(it), setOf("AA", "AB"))
+        assertEquals(setOf("AA", "AB"), setOf(a.id, b.id))
     }
 }
 
@@ -8142,6 +9376,89 @@ class Uuid7Test {
         listOf("", "nonsense", UUID.randomUUID().toString(), generator.next().toString().uppercase() + "x").forEach {
             assertThrows(IllegalArgumentException::class.java) { Uuid7.parse(it) }
         }
+    }
+}
+
+==> app/src/test/kotlin/io/github/kusl/statequiz/feedback/DeviceFeedbackTest.kt <==
+package io.github.kusl.statequiz.feedback
+
+import android.content.Context
+import android.media.AudioManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+class DeviceFeedbackTest {
+    private val app = ApplicationProvider.getApplicationContext<Context>()
+    private val vibrator = shadowOf(app.getSystemService(Vibrator::class.java))
+
+    private fun everyEventVibrates() {
+        vibrator.setHasVibrator(true)
+        val haptics = AndroidHaptics(app)
+        FeedbackEvent.entries.forEach {
+            haptics.perform(it)
+            assertTrue("$it", vibrator.isVibrating)
+        }
+    }
+
+    @Test
+    fun composedHapticsPlay() {
+        vibrator.setSupportedPrimitives(
+            listOf(
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+                VibrationEffect.Composition.PRIMITIVE_THUD,
+                VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+            ),
+        )
+        everyEventVibrates()
+    }
+
+    @Test
+    fun simplePhonesUsePredefinedEffects() = everyEventVibrates()
+
+    @Test
+    @Config(sdk = [26])
+    fun oldAndroidUsesWaveforms() {
+        vibrator.setHasAmplitudeControl(false)
+        everyEventVibrates()
+        vibrator.setHasAmplitudeControl(true)
+        everyEventVibrates()
+    }
+
+    @Test
+    fun aPhoneWithoutAVibratorIsFine() {
+        vibrator.setHasVibrator(false)
+        AndroidHaptics(app).perform(FeedbackEvent.Tap)
+        assertFalse(vibrator.isVibrating)
+    }
+
+    @Test
+    fun soundsArePreparedOnceAndStaySilentWhenThePhoneIs() {
+        val directory = File(app.cacheDir, "sfx").apply { mkdirs() }
+        File(directory, "sfx-v0-tap.wav").writeText("old")
+        val player = SoundPlayer(app, CoroutineScope(Dispatchers.Unconfined))
+        assertEquals(FeedbackEvent.entries.map(ToneSynthesizer::fileName).toSet(), directory.list().orEmpty().toSet())
+        val owner = ProcessLifecycleOwner.get()
+        player.onStart(owner)
+        FeedbackEvent.entries.forEach(player::perform)
+        app.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_SILENT
+        player.perform(FeedbackEvent.Tap)
+        player.onStop(owner)
+        player.perform(FeedbackEvent.Tap)
     }
 }
 
@@ -8204,14 +9521,378 @@ class ToneSynthesizerTest {
     }
 }
 
+==> app/src/test/kotlin/io/github/kusl/statequiz/logging/LogTest.kt <==
+package io.github.kusl.statequiz.logging
+
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.content.Context
+import android.util.Log
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivityManager
+import org.robolectric.shadows.ShadowLog
+
+@RunWith(AndroidJUnit4::class)
+class LogTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val app = ApplicationProvider.getApplicationContext<Context>()
+    private val directory: File get() = folder.root.resolve("logs")
+
+    private fun store(maxFileBytes: Long = 100_000, maxEntries: Int = 100) = LogStore(directory, maxFileBytes, maxEntries) { 0L }
+
+    @After
+    fun stop() = Logs.sendTo()
+
+    @Test
+    fun entriesSurviveARestartWithTheirStackTraces() {
+        val first = store()
+        first.write(LogLevel.Info, "App", "Started", null)
+        first.write(LogLevel.Error, "Quiz", "Broke", IllegalStateException("inner\nsecond line"))
+        assertTrue(first.flush())
+        val second = store()
+        second.write(LogLevel.Debug, "App", "Again", null)
+        assertTrue(second.flush())
+        val entries = second.entries.value
+        assertEquals(listOf(LogLevel.Info, LogLevel.Error, LogLevel.Debug), entries.map { it.level })
+        assertEquals(first.entries.value.map { it.text }, entries.take(2).map { it.text })
+        assertTrue(entries[1].text.contains("IllegalStateException: inner\nsecond line\n\tat "))
+        assertEquals(entries.size, entries.distinctBy { it.number }.size)
+    }
+
+    @Test
+    fun oldEntriesMakeRoomForNewOnes() {
+        val store = store(maxFileBytes = 2_000, maxEntries = 10)
+        repeat(500) { store.write(LogLevel.Debug, "Test", "Line $it", null) }
+        assertTrue(store.flush())
+        assertEquals((490..499).map { "Line $it" }, store.entries.value.map { it.text.substringAfter("Test: ") })
+        assertTrue(checkNotNull(directory.listFiles()).sumOf { it.length() } < 5_000)
+        assertEquals(2, store.text(maxChars = 80).lines().size)
+        assertTrue(store.text(maxChars = 80).endsWith("Line 499"))
+        store.clear()
+        assertTrue(store.flush())
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue(directory.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun aFolderThatCannotBeWrittenDoesNotStopTheApp() {
+        directory.writeText("in the way")
+        val store = store()
+        store.write(LogLevel.Info, "App", "Started", null)
+        assertTrue(store.flush())
+        assertEquals(1, store.entries.value.size)
+    }
+
+    @Test
+    fun aCrashIsSavedBeforeTheAppEnds() {
+        val store = store()
+        Logs.sendTo(store)
+        var passedOn: Throwable? = null
+        val crash = IllegalArgumentException("All colors must be in the same ColorSpace!")
+        CrashLogger(store) { _, error -> passedOn = error }.uncaughtException(Thread.currentThread(), crash)
+        assertEquals(crash, passedOn)
+        val saved = store().apply { flush() }.entries.value.single()
+        assertEquals(LogLevel.Error, saved.level)
+        assertTrue(saved.text.contains("same ColorSpace"))
+    }
+
+    @Test
+    fun everyLevelReachesLogcat() {
+        Logs.sendTo(LogcatSink)
+        val log = Logger("Test")
+        log.d("one")
+        log.i("two")
+        log.w("three")
+        log.e("four", IllegalStateException("five"))
+        val lines = ShadowLog.getLogsForTag(LogcatSink.TAG)
+        assertEquals(listOf(Log.DEBUG, Log.INFO, Log.WARN, Log.ERROR), lines.map { it.type })
+        assertEquals("[Test] one", lines.first().msg)
+        assertTrue(lines.last().msg.contains("five"))
+    }
+
+    @Test
+    fun theReportNamesTheVersionAndPhone() = runBlocking {
+        val store = store()
+        store.write(LogLevel.Info, "App", "Started", null)
+        val report = LogReport(app, store)
+        val text = report.text()
+        assertTrue(text.startsWith("State Quiz "))
+        assertTrue(text.contains("API "))
+        assertTrue(text.endsWith("App: Started"))
+    }
+
+    @Test
+    fun theLastExitIsExplained() {
+        assertNull(LogReport.describeLastExit(app))
+        val exits = shadowOf(app.getSystemService(ActivityManager::class.java))
+        val cases = mapOf(
+            ApplicationExitInfo.REASON_ANR to "stopped responding",
+            ApplicationExitInfo.REASON_CRASH to "it crashed",
+            ApplicationExitInfo.REASON_CRASH_NATIVE to "native code",
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "failed to start",
+            ApplicationExitInfo.REASON_LOW_MEMORY to "low on memory",
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "too many resources",
+            ApplicationExitInfo.REASON_USER_REQUESTED to "closed or updated",
+            ApplicationExitInfo.REASON_OTHER to "reason ${ApplicationExitInfo.REASON_OTHER}",
+        )
+        cases.forEach { (reason, words) ->
+            exits.addApplicationExitInfo(ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder().setReason(reason).setDescription("details").build())
+            val text = checkNotNull(LogReport.describeLastExit(app))
+            assertTrue(text, text.contains(words) && text.endsWith(": details"))
+        }
+    }
+
+    @Test
+    @Config(sdk = [26])
+    fun olderAndroidHasNoExitReasons() = assertNull(LogReport.describeLastExit(app))
+
+    @Test
+    fun nothingListensByDefault() {
+        Logs.sendTo()
+        Logger("Test").e("nobody hears this")
+        assertFalse(ShadowLog.getLogs().any { it.msg.contains("nobody hears this") })
+    }
+}
+
+==> app/src/test/kotlin/io/github/kusl/statequiz/ui/AppearanceTest.kt <==
+package io.github.kusl.statequiz.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.kusl.statequiz.AppContainer
+import io.github.kusl.statequiz.MainActivity
+import io.github.kusl.statequiz.StateQuizApplication
+import io.github.kusl.statequiz.domain.MatchVote
+import io.github.kusl.statequiz.domain.Pool
+import io.github.kusl.statequiz.domain.SwipeVote
+import io.github.kusl.statequiz.domain.ThemeMode
+import io.github.kusl.statequiz.ui.components.CelebrationOverlay
+import io.github.kusl.statequiz.ui.components.CelebrationState
+import io.github.kusl.statequiz.ui.theme.LocalVerdictColors
+import io.github.kusl.statequiz.ui.theme.StateQuizTheme
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = StateQuizApplication::class, qualifiers = "w411dp-h891dp-mdpi")
+class AppearanceTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val container: AppContainer get() = (rule.activity.application as StateQuizApplication).container
+
+    private fun waitFor(tag: String) = rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun draw(name: String): Bitmap {
+        rule.waitForIdle()
+        return rule.runOnUiThread {
+            val view = rule.activity.window.decorView
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }.also { bitmap ->
+            System.getenv("SCREENSHOTS")?.let { folder ->
+                File(folder).mkdirs()
+                File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+    }
+
+    private fun Bitmap.brightness(): Double {
+        val pixels = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+        assertTrue("Nothing was drawn", pixels.toSet().size > 20)
+        return pixels.sumOf { (android.graphics.Color.red(it) + android.graphics.Color.green(it) + android.graphics.Color.blue(it)) / 765.0 } / pixels.size
+    }
+
+    private fun use(mode: ThemeMode) {
+        runBlocking { container.settings.update { it.copy(theme = mode, swipePool = Pool.Capitals) } }
+    }
+
+    private fun addHistory() {
+        listOf("TX", "NM", "ME", "HI").forEachIndexed { index, place -> container.history.record(SwipeVote(container.history.newId(), place, index != 1)) }
+        repeat(3) { container.history.record(MatchVote(container.history.newId(), "TX", "NM")) }
+    }
+
+    private fun drawEveryScreen(name: String, dark: Boolean) {
+        fun check(screen: String) {
+            val brightness = draw("$name-$screen").brightness()
+            assertTrue("$name $screen has brightness $brightness", if (dark) brightness < 0.45 else brightness > 0.55)
+        }
+        rule.onNodeWithTag("tab-Quiz").performClick()
+        waitFor("answer-1")
+        check("question")
+        rule.onNodeWithTag("answer-1").performClick()
+        check("answer")
+        rule.onNodeWithTag("next").performClick()
+        rule.onNodeWithTag("tab-Swipe").performClick()
+        waitFor("swipe-card")
+        check("swipe")
+        rule.onNodeWithTag("tab-Match").performClick()
+        waitFor("match-1")
+        check("match")
+        rule.onNodeWithTag("tab-Ranks").performClick()
+        listOf("Swipes", "Matches").forEach {
+            rule.onNodeWithTag("board-$it").performClick()
+            waitFor("entry-TX")
+            check("ranks-$it")
+        }
+        rule.onNodeWithTag("tab-Settings").performClick()
+        waitFor("logs-toggle")
+        check("settings")
+        if (rule.onAllNodes(hasTestTag("logs-lines")).fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("logs-toggle").performScrollTo().performClick()
+            waitFor("logs-lines")
+        }
+        rule.onNodeWithTag("logs-lines").performScrollTo()
+        check("logs")
+    }
+
+    private fun everyThemeDraws() {
+        waitFor("answer-1")
+        addHistory()
+        ThemeMode.entries.filter { it != ThemeMode.System }.forEach { mode ->
+            use(mode)
+            drawEveryScreen("${mode.name}-${RuntimeEnvironment.getApiLevel()}", dark = mode != ThemeMode.Day)
+        }
+    }
+
+    private fun theSunComesUp() {
+        RuntimeEnvironment.setQualifiers("+night")
+        rule.activityRule.scenario.recreate()
+        waitFor("answer-1")
+        addHistory()
+        use(ThemeMode.System)
+        drawEveryScreen("night-${RuntimeEnvironment.getApiLevel()}", dark = true)
+        RuntimeEnvironment.setQualifiers("+notnight")
+        rule.activityRule.scenario.recreate()
+        waitFor("logs-toggle")
+        drawEveryScreen("day-${RuntimeEnvironment.getApiLevel()}", dark = false)
+    }
+
+    @Test
+    fun everyScreenDrawsInEveryTheme() = everyThemeDraws()
+
+    @Test
+    fun everyScreenDrawsBeforeAndAfterSunrise() = theSunComesUp()
+
+    @Test
+    @Config(sdk = [26])
+    fun everyScreenDrawsBeforeAndAfterSunriseOnOldAndroid() = theSunComesUp()
+
+    @Test
+    fun celebrationsDrawInEveryTheme() {
+        var mode by mutableStateOf(ThemeMode.System)
+        val celebration = CelebrationState()
+        rule.runOnUiThread {
+            rule.activity.setContent {
+                StateQuizTheme(mode) { Surface(Modifier.fillMaxSize()) { CelebrationOverlay(celebration) } }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        ThemeMode.entries.forEach {
+            rule.runOnUiThread {
+                mode = it
+                celebration.celebrate("5 in a row!")
+            }
+            rule.mainClock.advanceTimeUntil(5_000) { rule.onAllNodes(hasTestTag("celebration")).fetchSemanticsNodes().isNotEmpty() }
+            rule.mainClock.advanceTimeBy(500)
+            draw("celebration-${it.name}").brightness()
+            rule.mainClock.advanceTimeBy(5_000)
+            rule.onNodeWithTag("celebration").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun everyThemeColorSharesOneColorSpace() {
+        var mode by mutableStateOf(ThemeMode.System)
+        val seen = mutableMapOf<String, List<Color>>()
+        listOf("+night", "+notnight").forEach { time ->
+            RuntimeEnvironment.setQualifiers(time)
+            rule.activityRule.scenario.recreate()
+            rule.runOnUiThread {
+                rule.activity.setContent {
+                    StateQuizTheme(mode) {
+                        val scheme = MaterialTheme.colorScheme
+                        val verdict = LocalVerdictColors.current
+                        val tones = listOf(verdict.right, verdict.wrong).flatMap { listOf(it.accent, it.onAccent, it.container, it.onContainer) }
+                        val named = scheme.javaClass.methods
+                            .filter { it.name.startsWith("get") && it.parameterCount == 0 && it.returnType == Long::class.javaPrimitiveType }
+                            .map { Color((it.invoke(scheme) as Long).toULong()) }
+                        seen["$time $mode"] = named + tones + listOf(verdict.gold, verdict.silver, verdict.bronze)
+                    }
+                }
+            }
+            ThemeMode.entries.forEach {
+                mode = it
+                rule.waitForIdle()
+            }
+        }
+        assertEquals(2 * ThemeMode.entries.size, seen.size)
+        seen.forEach { (theme, colors) ->
+            assertTrue("$theme has ${colors.size} colors", colors.size > 40)
+            assertTrue(theme, colors.all { it.colorSpace == ColorSpaces.Srgb })
+        }
+    }
+}
+
 ==> app/src/test/kotlin/io/github/kusl/statequiz/ui/ScreenTest.kt <==
 package io.github.kusl.statequiz.ui
 
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -8222,16 +9903,27 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeRight
+import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.kusl.statequiz.AppContainer
 import io.github.kusl.statequiz.MainActivity
 import io.github.kusl.statequiz.StateQuizApplication
+import io.github.kusl.statequiz.answer
+import io.github.kusl.statequiz.domain.Backup
 import io.github.kusl.statequiz.domain.History
+import io.github.kusl.statequiz.domain.JsonBackup
+import io.github.kusl.statequiz.domain.Recorded
+import io.github.kusl.statequiz.domain.SwipeVote
+import io.github.kusl.statequiz.forgetFileProviderFolders
+import io.github.kusl.statequiz.id
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
@@ -8239,6 +9931,9 @@ import org.robolectric.annotation.Config
 class ScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
+
+    @After
+    fun forgetFolders() = forgetFileProviderFolders()
 
     private val container: AppContainer get() = (rule.activity.application as StateQuizApplication).container
     private val history: History get() = checkNotNull(container.history.history.value)
@@ -8309,8 +10004,123 @@ class ScreenTest {
         open(Tab.Ranks, "board-Explore")
         rule.onNodeWithTag("board-Explore").performClick()
         waitFor("entry-AL")
-        rule.onNodeWithTag("search").performTextInput("terlingua")
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("entry-AL")).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithTag("search").performTextInput("juneau")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Juneau")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("entry-AL").assertDoesNotExist()
+        rule.onNodeWithTag("search").performTextInput("zzzz")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("No place matches that search.")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun swipesCanBeUndone() {
+        open(Tab.Swipe, "swipe-card")
+        rule.onNodeWithTag("undo").assertIsNotEnabled()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        rule.waitUntil(5_000) { history.swipes.size == 1 }
+        rule.onNodeWithTag("undo").performClick()
+        rule.waitUntil(5_000) { history.swipes.isEmpty() }
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        rule.waitUntil(5_000) { history.swipes.size == 1 }
+        rule.onRoot().performKeyInput { pressKey(Key.U) }
+        rule.waitUntil(5_000) { history.swipes.isEmpty() }
+        assertNull(container.history.failure.value)
+    }
+
+    @Test
+    fun matchesCanBeSkippedAndUndoneFromAKeyboard() {
+        open(Tab.Match, "match-1")
+        rule.onNodeWithTag("skip").performClick()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitUntil(5_000) { history.matches.size == 1 }
+        rule.onRoot().performKeyInput { pressKey(Key.U) }
+        rule.waitUntil(5_000) { history.matches.isEmpty() }
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        rule.waitUntil(5_000) { history.matches.size == 1 }
+    }
+
+    @Test
+    fun poolsCanBeChosenForSwipesAndMatches() {
+        listOf(Tab.Swipe to "swipe-card", Tab.Match to "match-1").forEach { (tab, tag) ->
+            open(tab, tag)
+            rule.onNodeWithTag("menu-pool").performClick()
+            waitFor("pool-places:territories")
+            rule.onNodeWithTag("pool-places:territories").performScrollTo().performClick()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("pool-places:territories")).fetchSemanticsNodes().isEmpty() }
+            rule.waitUntil(5_000) { rule.onNodeWithText("Territories").isDisplayed() }
+            rule.onNodeWithTag("tab-Quiz").performClick()
+        }
+    }
+
+    @Test
+    fun quizTopicAndDifficultyCanBeChanged() {
+        waitFor("answer-1")
+        rule.onNodeWithTag("menu-topic").performClick()
+        waitFor("topic-Admission")
+        rule.onNodeWithTag("topic-Admission").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Which became a state first?")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("menu-difficulty").performClick()
+        waitFor("difficulty-Adaptive")
+        rule.onNodeWithTag("difficulty-Adaptive").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Adaptive 2/10")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun logsCanBeReadCopiedSharedAndCleared() {
+        open(Tab.Settings, "logs-toggle")
+        rule.onNodeWithTag("logs-toggle").performScrollTo().performClick()
+        waitFor("logs-lines")
+        rule.onNodeWithTag("logs-copy").performScrollTo().performClick()
+        val clipboard = rule.activity.getSystemService(ClipboardManager::class.java)
+        rule.waitUntil(5_000) { clipboard.primaryClip != null }
+        val copied = checkNotNull(clipboard.primaryClip).getItemAt(0).text.toString()
+        assertTrue(copied, copied.startsWith("State Quiz ") && copied.contains("Tab Settings"))
+
+        rule.onNodeWithTag("logs-share").performClick()
+        val shared = shadowOf(rule.activity)
+        var chooser: Intent? = null
+        rule.waitUntil(5_000) { shared.nextStartedActivity.also { chooser = it } != null }
+        val send = checkNotNull(IntentCompat.getParcelableExtra(checkNotNull(chooser), Intent.EXTRA_INTENT, Intent::class.java))
+        assertEquals("text/plain", send.type)
+        val file = checkNotNull(IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java))
+        val text = checkNotNull(rule.activity.contentResolver.openInputStream(file)).use { it.reader().readText() }
+        assertTrue(text.contains("Tab Settings"))
+
+        rule.onNodeWithTag("logs-problems").performScrollTo().performClick()
+        rule.onNodeWithText("Nothing to show").assertExists()
+        rule.onNodeWithTag("logs-clear").performClick()
+        rule.waitUntil(5_000) { container.logs.store.entries.value.isEmpty() }
+    }
+
+    @Test
+    fun aBackupIsPreviewedBeforeItIsImported() {
+        open(Tab.Settings, "import")
+        val backup = Backup(id(9), "test", listOf(Recorded(answer(1)), Recorded(SwipeVote(id(2), "TX", true))))
+        val uri = Uri.parse("content://test/backup.json")
+        shadowOf(rule.activity.contentResolver).registerInputStream(uri, JsonBackup.encode(backup).byteInputStream())
+        rule.onNodeWithTag("import").performScrollTo().performClick()
+        val picker = shadowOf(rule.activity).nextStartedActivityForResult
+        rule.runOnUiThread { shadowOf(rule.activity).receiveResult(picker.intent, Activity.RESULT_OK, Intent().setData(uri)) }
+        waitFor("import-confirm")
+        assertEquals(0, history.size)
+        rule.onNodeWithTag("import-confirm").performClick()
+        rule.waitUntil(5_000) { history.size == 2 }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("share-Sqlite") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("share-Sqlite").performScrollTo().performClick()
+        rule.waitUntil(5_000) { shadowOf(rule.activity).nextStartedActivity?.action == Intent.ACTION_CHOOSER }
+    }
+
+    @Test
+    fun recordingContextAsksForPermission() {
+        open(Tab.Settings, "toggle-capture")
+        rule.onNodeWithTag("toggle-capture").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("App permissions")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("Not allowed").onFirst().assertExists()
+        rule.onNodeWithText("App permissions").performScrollTo().performClick()
+        rule.waitUntil(5_000) {
+            generateSequence { shadowOf(rule.activity).nextStartedActivity }.any { it.action == android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS }
+        }
+        rule.onNodeWithText("Source code").performScrollTo().performClick()
+        assertEquals(Intent.ACTION_VIEW, shadowOf(rule.activity).nextStartedActivity.action)
     }
 
     @Test
@@ -8333,6 +10143,180 @@ class ScreenTest {
         waitFor("answer-1")
         Tab.entries.forEach { rule.onNodeWithTag("tab-${it.name}").assertIsDisplayed() }
         rule.onRoot().assertExists()
+    }
+}
+
+==> app/src/test/kotlin/io/github/kusl/statequiz/ui/SettingsViewModelTest.kt <==
+package io.github.kusl.statequiz.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.kusl.statequiz.FakeHistory
+import io.github.kusl.statequiz.FakeSettings
+import io.github.kusl.statequiz.R
+import io.github.kusl.statequiz.answer
+import io.github.kusl.statequiz.data.BackupFiles
+import io.github.kusl.statequiz.data.BackupKind
+import io.github.kusl.statequiz.data.capture.SnapshotCapturer
+import io.github.kusl.statequiz.domain.BackupException
+import io.github.kusl.statequiz.domain.BackupProblem
+import io.github.kusl.statequiz.domain.CaptureStatus
+import io.github.kusl.statequiz.domain.Difficulty
+import io.github.kusl.statequiz.domain.History
+import io.github.kusl.statequiz.domain.ThemeMode
+import io.github.kusl.statequiz.domain.Topic
+import io.github.kusl.statequiz.domain.UnitSystem
+import io.github.kusl.statequiz.forgetFileProviderFolders
+import io.github.kusl.statequiz.ui.settings.Outcome
+import io.github.kusl.statequiz.ui.settings.SettingsViewModel
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
+class SettingsViewModelTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val app = ApplicationProvider.getApplicationContext<Context>()
+    private val history = FakeHistory(History(answers = listOf(answer(1), answer(2))))
+    private val settings = FakeSettings()
+    private val viewModel by lazy { SettingsViewModel(settings, history, BackupFiles(app, dispatcher), SnapshotCapturer(app)) }
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        forgetFileProviderFolders()
+    }
+
+    @Test
+    fun aSavedBackupCanBeOpenedAgain() = runTest(dispatcher) {
+        BackupKind.entries.forEach { kind ->
+            val uri = Uri.parse("content://test/${viewModel.suggestedName(kind)}")
+            val saved = ByteArrayOutputStream()
+            shadowOf(app.contentResolver).registerOutputStream(uri, saved)
+            viewModel.save(uri, kind)
+            assertEquals(Outcome.Saved, viewModel.outcomes.first())
+            shadowOf(app.contentResolver).registerInputStream(uri, saved.toByteArray().inputStream())
+            viewModel.open(uri)
+            assertEquals(2, checkNotNull(viewModel.import.value).backup.events.size)
+            viewModel.cancelImport()
+            assertNull(viewModel.import.value)
+        }
+    }
+
+    @Test
+    fun sharingGivesAReadableFile() = runTest(dispatcher) {
+        viewModel.share(BackupKind.Json)
+        val shared = viewModel.outcomes.first() as Outcome.Share
+        val text = checkNotNull(app.contentResolver.openInputStream(shared.uri)).use { it.reader().readText() }
+        assertTrue(text.contains("state-quiz-backup"))
+        assertFalse(viewModel.busy.value)
+    }
+
+    @Test
+    fun failuresAreReported() = runTest(dispatcher) {
+        val uri = Uri.parse("content://test/other.txt")
+        shadowOf(app.contentResolver).registerInputStream(uri, "hello".byteInputStream())
+        viewModel.open(uri)
+        assertEquals(R.string.backup_foreign, (viewModel.outcomes.first() as Outcome.Failed).cause.backupMessage)
+        viewModel.pick { throw ActivityNotFoundException() }
+        assertEquals(R.string.backup_failed, (viewModel.outcomes.first() as Outcome.Failed).cause.backupMessage)
+        assertFalse(viewModel.busy.value)
+    }
+
+    @Test
+    fun importingErasingAndChangingWork() = runTest(dispatcher) {
+        val uri = Uri.parse("content://test/backup.db")
+        val saved = ByteArrayOutputStream()
+        shadowOf(app.contentResolver).registerOutputStream(uri, saved)
+        viewModel.save(uri, BackupKind.Sqlite)
+        viewModel.outcomes.first()
+        viewModel.erase()
+        assertEquals(Outcome.Erased, viewModel.outcomes.first())
+        assertEquals(0, history.current.size)
+        shadowOf(app.contentResolver).registerInputStream(uri, saved.toByteArray().inputStream())
+        viewModel.open(uri)
+        assertNotNull(viewModel.import.value)
+        viewModel.confirmImport()
+        assertTrue(viewModel.outcomes.first() is Outcome.Imported)
+        assertEquals(2, history.current.size)
+        viewModel.change { it.copy(theme = ThemeMode.Day) }
+        assertEquals(ThemeMode.Day, settings.settings.value.theme)
+    }
+
+    @Test
+    fun everyChoiceHasItsOwnName() {
+        fun <T> distinct(values: List<T>, name: (T) -> Int) = assertEquals(values.size, values.map(name).toSet().size)
+        distinct(Topic.entries) { it.title }
+        distinct(Topic.entries) { it.question }
+        distinct(Difficulty.entries) { it.title }
+        distinct(Difficulty.entries) { it.summary }
+        distinct(ThemeMode.entries) { it.title }
+        distinct(UnitSystem.entries) { it.title }
+        distinct(CaptureStatus.entries) { it.title }
+        distinct(BackupProblem.entries) { BackupException(it).backupMessage }
+    }
+}
+
+==> app/src/test/kotlin/io/github/kusl/statequiz/ui/StartupTest.kt <==
+package io.github.kusl.statequiz.ui
+
+import android.content.Context
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.kusl.statequiz.AppContainer
+import io.github.kusl.statequiz.Startup
+import io.github.kusl.statequiz.logging.LogReport
+import io.github.kusl.statequiz.logging.LogStore
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class StartupTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val app = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test
+    fun aFailedStartOffersLogsAndASecondTry() {
+        val database = app.getDatabasePath("history.db").apply { resolve("blocker").mkdirs() }
+        val container = AppContainer(app, LogReport(app, LogStore(app.filesDir.resolve("logs"))))
+        rule.setContent { App(container) }
+        rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("retry")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(container.startup.value is Startup.Failed)
+        rule.onNodeWithTag("logs-copy").assertExists()
+        rule.onNodeWithTag("logs-share").assertExists()
+        database.deleteRecursively()
+        rule.onNodeWithTag("retry").performClick()
+        rule.waitUntil(20_000) { rule.onAllNodes(hasTestTag("answer-1")).fetchSemanticsNodes().isNotEmpty() }
     }
 }
 
@@ -8380,16 +10364,21 @@ package io.github.kusl.statequiz.ui
 
 import io.github.kusl.statequiz.FakeHistory
 import io.github.kusl.statequiz.FakeSettings
+import io.github.kusl.statequiz.START
 import io.github.kusl.statequiz.answer
 import io.github.kusl.statequiz.domain.Difficulty
 import io.github.kusl.statequiz.domain.History
+import io.github.kusl.statequiz.domain.MatchVote
 import io.github.kusl.statequiz.domain.Pool
 import io.github.kusl.statequiz.domain.Settings
+import io.github.kusl.statequiz.domain.SwipeVote
 import io.github.kusl.statequiz.domain.Topic
+import io.github.kusl.statequiz.id
 import io.github.kusl.statequiz.sampleAtlas
 import io.github.kusl.statequiz.ui.match.MatchViewModel
 import io.github.kusl.statequiz.ui.quiz.QuizViewModel
 import io.github.kusl.statequiz.ui.ranks.Board
+import io.github.kusl.statequiz.ui.ranks.Hint
 import io.github.kusl.statequiz.ui.ranks.RanksViewModel
 import io.github.kusl.statequiz.ui.ranks.Scope
 import io.github.kusl.statequiz.ui.swipe.SwipeViewModel
@@ -8515,6 +10504,66 @@ class ViewModelTest {
         val found = ranks.state.filterNotNull().first { it.query.text == "city 7" }.entries
         assertEquals("City 7", found.first().place.name)
     }
+
+    @Test
+    fun undoBringsTheLastCardBack() = runTest(dispatcher) {
+        val swipe = SwipeViewModel(atlas, history, settings, Random(7)) { 0L }
+        val first = checkNotNull(swipe.deck.value)
+        assertFalse(first.canUndo)
+        swipe.vote(true)
+        swipe.vote(false)
+        swipe.undo()
+        assertEquals(first.next, swipe.deck.value?.top)
+        assertEquals(listOf(first.top.id), history.current.swipes.map { it.place })
+        swipe.undo()
+        val back = checkNotNull(swipe.deck.value)
+        assertEquals(first.top, back.top)
+        assertEquals(first.next, back.next)
+        assertFalse(back.canUndo)
+        assertTrue(history.current.swipes.isEmpty())
+        swipe.undo()
+        assertEquals(back, swipe.deck.value)
+    }
+
+    @Test
+    fun undoBringsTheLastPairBackEvenDuringTheReveal() = runTest(dispatcher) {
+        val match = MatchViewModel(atlas, history, settings, Random(8), { 0L }, dispatcher)
+        val first = checkNotNull(match.matchup.value)
+        match.pick(first.first)
+        match.undo()
+        testScheduler.advanceUntilIdle()
+        assertEquals(first, match.matchup.value)
+        assertTrue(history.current.matches.isEmpty())
+        match.pick(first.second)
+        testScheduler.advanceUntilIdle()
+        assertTrue(checkNotNull(match.matchup.value).canUndo)
+        match.choosePool(Pool.AllCities)
+        testScheduler.advanceUntilIdle()
+        assertFalse(checkNotNull(match.matchup.value).canUndo)
+        match.undo()
+        assertEquals(1, history.current.matches.size)
+    }
+
+    @Test
+    fun tiedPlacesShareARankAndAHint() = runTest(dispatcher) {
+        val swipes = listOf("AA", "AB", "AC", "AD").mapIndexed { index, place -> SwipeVote(id(index), place, true) } + SwipeVote(id(9), "AE", false)
+        history.history.value = History(swipes = swipes)
+        val ranks = RanksViewModel(atlas, history, { START + 1_000 }, dispatcher)
+        backgroundScope.launch { ranks.state.collect { } }
+        val tied = ranks.state.filterNotNull().first()
+        assertEquals(listOf(1, 1, 1, 1, 5), tied.entries.map { it.rank })
+        assertTrue(tied.entries.all { it.medal == null })
+        assertEquals(Hint.TiedLikes, tied.hint)
+        history.history.value = History(swipes = swipes, matches = listOf(MatchVote(id(10), "AC", "AB")))
+        ranks.show(Board.Matches)
+        val matches = ranks.state.filterNotNull().first { it.query.board == Board.Matches }
+        assertEquals(listOf("AC", "AB"), matches.entries.map { it.place.id })
+        assertEquals(listOf(1, 2), matches.entries.map { it.medal })
+        assertEquals(Hint.EarlyMatches, matches.hint)
+        val settled = List(60) { MatchVote(id(20 + it), "A${'A' + it % 3}", "A${'D' + it % 3}") }
+        history.history.value = History(matches = settled)
+        assertNull(ranks.state.filterNotNull().first { it.entries.size == 6 }.hint)
+    }
 }
 
 ==> app/src/test/resources/robolectric.properties <==
@@ -8528,6 +10577,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.room) apply false
+    alias(libs.plugins.kover) apply false
 }
 
 ==> export.sh <==
@@ -8733,6 +10783,7 @@ serialization = "1.13.0"
 coroutines = "1.11.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
+kover = "0.9.11"
 androidxTest = "1.7.0"
 androidxTestJunit = "1.3.0"
 
@@ -8765,6 +10816,7 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 room = { id = "androidx.room3", version.ref = "room" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 
 ==> gradle/wrapper/gradle-wrapper.properties <==
 distributionBase=GRADLE_USER_HOME
@@ -9249,6 +11301,14 @@ class ValidateTest(unittest.TestCase):
         sources = json.loads(self.files["sources.json"])
         sources["sources"][0]["vintage"] = "2020"
         self.rejects(previous=self.files, sources_json=json.dumps(sources))
+
+    def test_a_new_check_date_alone_is_not_new_data(self):
+        sources = json.loads(self.files["sources.json"])
+        checked_later = {**self.files, "sources.json": json.dumps({**sources, "checked": "2099-01-01"})}
+        self.assertTrue(update_data.same_data(checked_later, self.files))
+        sources["sources"][0]["sha256"] = "changed"
+        self.assertFalse(update_data.same_data({**self.files, "sources.json": json.dumps(sources)}, self.files))
+        self.assertFalse(update_data.same_data(self.files, None))
 
 
 if __name__ == "__main__":
@@ -9742,6 +11802,13 @@ def read_atlas():
     return {name: (ATLAS / name).read_text(encoding="utf-8") for name in ATLAS_FILES}
 
 
+def same_data(files, before):
+    def content(atlas):
+        return {**atlas, "sources.json": json.loads(atlas["sources.json"])["sources"]}
+
+    return before is not None and content(files) == content(before)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Refresh data/atlas from U.S. Census Bureau bulk files.")
     parser.add_argument("--check", action="store_true", help="validate the files in data/atlas without downloading anything")
@@ -9751,7 +11818,11 @@ def main():
             validate(read_atlas())
         else:
             files = build()
-            validate(files, read_atlas() if ATLAS.exists() else None)
+            before = read_atlas() if ATLAS.exists() else None
+            validate(files, before)
+            if same_data(files, before):
+                print("data/atlas is already up to date")
+                return 0
             ATLAS.mkdir(parents=True, exist_ok=True)
             for name, text in files.items():
                 (ATLAS / name).write_text(text, encoding="utf-8")
