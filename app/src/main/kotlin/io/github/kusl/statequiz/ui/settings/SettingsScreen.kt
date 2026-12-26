@@ -1,8 +1,6 @@
 package io.github.kusl.statequiz.ui.settings
 
 import android.Manifest
-import android.content.ClipData
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -32,17 +30,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kusl.statequiz.BuildConfig
@@ -61,21 +60,28 @@ import io.github.kusl.statequiz.feedback.FeedbackOutlinedButton
 import io.github.kusl.statequiz.feedback.FeedbackTextButton
 import io.github.kusl.statequiz.feedback.FeedbackTonalButton
 import io.github.kusl.statequiz.feedback.LocalFeedback
+import io.github.kusl.statequiz.logging.LogReport
 import io.github.kusl.statequiz.ui.backupMessage
 import io.github.kusl.statequiz.ui.components.CardShape
 import io.github.kusl.statequiz.ui.components.ChoiceChip
 import io.github.kusl.statequiz.ui.components.FactList
+import io.github.kusl.statequiz.ui.components.LogViewer
 import io.github.kusl.statequiz.ui.components.SectionTitle
+import io.github.kusl.statequiz.ui.components.shareFile
+import io.github.kusl.statequiz.ui.components.tryToOpen
 import io.github.kusl.statequiz.ui.title
+import kotlinx.coroutines.launch
 
 private const val SOURCE_URL = "https://github.com/kusl/state-quiz"
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, snackbar: SnackbarHostState, modifier: Modifier = Modifier) {
+fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, logs: LogReport, snackbar: SnackbarHostState, modifier: Modifier = Modifier) {
     val current by viewModel.state.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val import by viewModel.import.collectAsStateWithLifecycle()
     val readiness by viewModel.readiness.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val openFailed = stringResource(R.string.open_failed)
     var erasing by rememberSaveable { mutableStateOf(false) }
 
     LifecycleResumeEffect(viewModel) {
@@ -84,6 +90,10 @@ fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, snackbar: Snackba
     }
     Outcomes(viewModel, snackbar)
 
+    fun warn() {
+        scope.launch { snackbar.showNow(openFailed) }
+    }
+
     val state = current ?: return
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("settings"),
@@ -91,9 +101,17 @@ fun SettingsScreen(viewModel: SettingsViewModel, atlas: Atlas, snackbar: Snackba
     ) {
         Look(state.settings, viewModel::change)
         Feel(state.settings, viewModel::change)
-        ContextCapture(state.settings, readiness, viewModel)
+        ContextCapture(state.settings, readiness, viewModel, ::warn)
         Data(state.counts, busy, viewModel) { erasing = true }
-        About(atlas)
+        Section(R.string.settings_logs) {
+            Text(
+                stringResource(R.string.logs_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LogViewer(logs) { snackbar.showNow(it) }
+        }
+        About(atlas, ::warn)
     }
 
     import?.let { pending ->
@@ -146,24 +164,19 @@ private fun Outcomes(viewModel: SettingsViewModel, snackbar: SnackbarHostState) 
                 is Outcome.Imported -> resources.getString(R.string.done_imported, outcome.counts.total)
                 is Outcome.Failed -> resources.getString(outcome.cause.backupMessage)
                 is Outcome.Share -> {
-                    context.share(outcome, resources.getString(R.string.data_share))
-                    null
+                    val opened = context.shareFile(outcome.uri, outcome.kind.mimeType, resources.getString(R.string.data_share))
+                    if (opened) null else resources.getString(R.string.open_failed)
                 }
             }
             if (outcome !is Outcome.Failed && outcome !is Outcome.Share) feedback.perform(FeedbackEvent.Success)
-            if (message != null) snackbar.showSnackbar(message)
+            if (message != null) launch { snackbar.showNow(message) }
         }
     }
 }
 
-private fun Context.share(outcome: Outcome.Share, title: String) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = outcome.kind.mimeType
-        putExtra(Intent.EXTRA_STREAM, outcome.uri)
-        clipData = ClipData.newRawUri(null, outcome.uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    startActivity(Intent.createChooser(send, title))
+private suspend fun SnackbarHostState.showNow(message: String) {
+    currentSnackbarData?.dismiss()
+    showSnackbar(message)
 }
 
 @Composable
@@ -222,7 +235,7 @@ private fun Toggle(title: Int, hint: Int, checked: Boolean, tag: String, onChang
 }
 
 @Composable
-private fun ContextCapture(settings: Settings, readiness: Readiness, viewModel: SettingsViewModel) = Section(R.string.settings_context) {
+private fun ContextCapture(settings: Settings, readiness: Readiness, viewModel: SettingsViewModel, onOpenFailed: () -> Unit) = Section(R.string.settings_context) {
     val context = LocalContext.current
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.refreshReadiness() }
     fun request() = permissions.launch(
@@ -249,7 +262,8 @@ private fun ContextCapture(settings: Settings, readiness: Readiness, viewModel: 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FeedbackTonalButton({ request() }) { Text(stringResource(R.string.ready_allow)) }
             FeedbackTextButton({
-                context.startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                val details = Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                if (!context.tryToOpen(details)) onOpenFailed()
             }) { Text(stringResource(R.string.ready_settings)) }
         }
     }
@@ -309,8 +323,11 @@ private val BackupKind.hint: Int
     }
 
 @Composable
-private fun About(atlas: Atlas) = Section(R.string.settings_about) {
-    val links = LocalUriHandler.current
+private fun About(atlas: Atlas, onOpenFailed: () -> Unit) = Section(R.string.settings_about) {
+    val context = LocalContext.current
+    fun open(url: String) {
+        if (!context.tryToOpen(Intent(Intent.ACTION_VIEW, url.toUri()))) onOpenFailed()
+    }
     val provenance = atlas.provenance
     val rows = provenance.sources.map { it.name to it.vintage }
     Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
@@ -322,7 +339,7 @@ private fun About(atlas: Atlas) = Section(R.string.settings_about) {
     FactList(rows)
     Text(stringResource(R.string.about_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FeedbackTextButton({ links.openUri(SOURCE_URL) }) { Text(stringResource(R.string.about_source)) }
-        FeedbackTextButton({ links.openUri("$SOURCE_URL/blob/main/LICENSE") }) { Text(stringResource(R.string.about_license)) }
+        FeedbackTextButton({ open(SOURCE_URL) }) { Text(stringResource(R.string.about_source)) }
+        FeedbackTextButton({ open("$SOURCE_URL/blob/main/LICENSE") }) { Text(stringResource(R.string.about_license)) }
     }
 }

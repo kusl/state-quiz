@@ -1,5 +1,6 @@
 package io.github.kusl.statequiz
 
+import androidx.core.content.FileProvider
 import io.github.kusl.statequiz.domain.Backup
 import io.github.kusl.statequiz.domain.Event
 import io.github.kusl.statequiz.domain.EventCounts
@@ -12,6 +13,9 @@ import io.github.kusl.statequiz.domain.SettingsRepository
 import io.github.kusl.statequiz.domain.Uuid7
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import org.robolectric.util.ReflectionHelpers
+
+fun forgetFileProviderFolders() = ReflectionHelpers.getStaticField<MutableMap<*, *>>(FileProvider::class.java, "sCache").clear()
 
 class FakeSettings(initial: Settings = Settings()) : SettingsRepository {
     override val settings = MutableStateFlow(initial)
@@ -29,6 +33,10 @@ class FakeHistory(initial: History = History()) : HistoryRepository {
 
     override fun record(event: Event) {
         history.value = current + event
+    }
+
+    override fun retract(event: Event) {
+        history.value = current - event
     }
 
     override suspend fun export() = Backup(newId(), "test", current.events.map { Recorded(it) })

@@ -93,7 +93,7 @@ class AndroidHaptics(context: Context) : FeedbackChannel {
     private companion object {
         const val NO_REPEAT = -1
 
-                val TouchAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        val TouchAudioAttributes: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()

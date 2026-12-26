@@ -1,8 +1,8 @@
 package io.github.kusl.statequiz.data.history
 
-import android.util.Log
 import io.github.kusl.statequiz.domain.Backup
 import io.github.kusl.statequiz.domain.ContextCapturer
+import io.github.kusl.statequiz.domain.ContextSnapshot
 import io.github.kusl.statequiz.domain.Event
 import io.github.kusl.statequiz.domain.EventCounts
 import io.github.kusl.statequiz.domain.History
@@ -14,10 +14,12 @@ import io.github.kusl.statequiz.domain.Recorded
 import io.github.kusl.statequiz.domain.SwipeVote
 import io.github.kusl.statequiz.domain.Uuid7
 import io.github.kusl.statequiz.domain.Uuid7Generator
+import io.github.kusl.statequiz.logging.Logger
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,29 +38,63 @@ class RoomHistoryRepository(
 ) : HistoryRepository {
     private val state = MutableStateFlow<History?>(null)
     private val problem = MutableStateFlow<String?>(null)
-    private val pending = ConcurrentHashMap.newKeySet<Job>()
+    private val log = Logger("History")
+    private val pending = ConcurrentHashMap<Uuid7, Job>()
     private val database = Mutex()
 
     override val history: StateFlow<History?> = state.asStateFlow()
     override val failure: StateFlow<String?> = problem.asStateFlow()
 
     init {
-        scope.launch { guarded { database.withLock { reload() } } }
+        load()
+    }
+
+    fun load() {
+        problem.value = null
+        scope.launch { guarded("load the history") { database.withLock { reload() } } }
     }
 
     override fun newId(): Uuid7 = ids.next()
 
     override fun record(event: Event) {
         state.update { checkNotNull(it) { "History is not loaded" } + event }
-        val job = scope.launch {
-            guarded {
+        track(event) {
+            guarded("save ${event.describe()}") {
                 database.withLock { insert(listOf(Recorded(event))) }
-                capturer.capture()?.toJson()?.let { context -> database.withLock { attach(event, context) } }
+                log.d("Saved ${event.describe()}")
+                snapshot()?.toJson()?.let { context -> database.withLock { attach(event, context) } }
             }
         }
-        pending += job
-        job.invokeOnCompletion { pending -= job }
     }
+
+    override fun retract(event: Event) {
+        state.update { it?.minus(event) }
+        val saving = pending[event.id]
+        track(event) {
+            saving?.cancelAndJoin()
+            guarded("undo ${event.describe()}") {
+                database.withLock { dao.remove(event.id.toString()) }
+                log.d("Undid ${event.describe()}")
+            }
+        }
+    }
+
+    private suspend fun snapshot(): ContextSnapshot? = try {
+        capturer.capture()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.e("Could not record the context", e)
+        null
+    }
+
+    private fun track(event: Event, block: suspend () -> Unit) {
+        val job = scope.launch { block() }
+        pending[event.id] = job
+        job.invokeOnCompletion { pending.remove(event.id, job) }
+    }
+
+    private fun Event.describe() = "${javaClass.simpleName} $id"
 
     override suspend fun export(): Backup {
         settle()
@@ -76,6 +112,7 @@ class RoomHistoryRepository(
         settle()
         database.withLock {
             insert(backup.events)
+            log.i("Merged a backup of ${backup.events.size} entries made by ${backup.appVersion}")
             reload()
         }
     }
@@ -84,6 +121,7 @@ class RoomHistoryRepository(
         settle()
         database.withLock {
             dao.clear()
+            log.i("Erased the history")
             state.value = History()
         }
     }
@@ -92,7 +130,7 @@ class RoomHistoryRepository(
         problem.value = null
     }
 
-    private suspend fun settle() = pending.toList().joinAll()
+    private suspend fun settle() = pending.values.toList().joinAll()
 
     private suspend fun insert(events: List<Recorded<Event>>) = HistoryRows(events).run { dao.add(answers, swipes, matches) }
 
@@ -110,16 +148,16 @@ class RoomHistoryRepository(
             dao.answers().map { it.toEvent() },
             dao.swipes().map { it.toEvent() },
             dao.matches().map { it.toEvent() },
-        )
+        ).also { log.i("Loaded ${it.answers.size} answers, ${it.swipes.size} swipes and ${it.matches.size} matches") }
     }
 
-    private suspend fun guarded(block: suspend () -> Unit) {
+    private suspend fun guarded(action: String, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("StateQuiz", "History access failed", e)
+            log.e("Could not $action", e)
             problem.value = e.message ?: e.javaClass.simpleName
         }
     }

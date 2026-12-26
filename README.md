@@ -3,10 +3,10 @@
 An Android app for learning, liking and ranking the 50 U.S. states, DC, the five inhabited territories and about 19,500 cities.
 
 - **Quiz**: two places, one question, nine topics from population to statehood date. Difficulty is how alike the two places are, and Adaptive raises it as you improve.
-- **Swipe**: like or pass, one card at a time. Places come back later so you can change your mind.
+- **Swipe**: like or pass, one card at a time, with undo. Places come back later so you can change your mind.
 - **Match**: pick the one you prefer. The app deals the pairs it can learn the most from.
 - **Ranks**: your swipe and match rankings, with every fact about a place, and a search over all of them.
-- **Settings**: themes, units, sound, haptics, reduced motion, backups and optional context recording.
+- **Settings**: themes, units, sound, haptics, reduced motion, backups, optional context recording and logs.
 
 It works offline, has no ads or accounts, and does not ask for network access.
 
@@ -19,8 +19,8 @@ Add `https://github.com/kusl/state-quiz` to [Obtainium](https://github.com/Imran
 | Screen | Keys |
 | --- | --- |
 | Quiz | `1` or `2` to answer, `N` or `Enter` for the next question |
-| Swipe | `←` to pass, `→` to like |
-| Match | `←` or `↑` for the first place, `→` or `↓` for the second |
+| Swipe | `←` to pass, `→` to like, `U` to undo |
+| Match | `←` or `↑` for the first place, `→` or `↓` for the second, `U` to undo |
 
 ## Privacy
 
@@ -28,13 +28,25 @@ Everything stays on the phone. Recording context is off until you turn it on. Wh
 
 Backups are JSON or SQLite. Importing one adds what is missing and never changes or removes anything. The format is described in [docs/backup-format.md](docs/backup-format.md).
 
+## Logs
+
+*Settings → Logs* shows the latest entries, and can copy or share them. If the app crashed, the crash is there too. They stay on the phone until you share them, and never contain your choices, location, sensor readings or the contents of a backup. They do name the places and topics you were shown.
+
+With a computer attached, the same entries are in logcat:
+
+```sh
+adb logcat -s StateQuiz
+```
+
 ## Build
 
 You need the Android SDK. Gradle downloads JDK 21 if it is missing.
 
 ```sh
-./gradlew testDebugUnitTest lintRelease assembleDebug
+./gradlew koverVerifyDebug lintRelease assembleDebug
 ```
+
+`koverVerifyDebug` runs the tests and fails if they cover too few lines. `./gradlew koverHtmlReportDebug` shows which lines they miss.
 
 [docs/design.md](docs/design.md) explains how questions, rankings and data work.
 
@@ -43,7 +55,7 @@ You need the Android SDK. Gradle downloads JDK 21 if it is missing.
 | Workflow | When | What |
 | --- | --- | --- |
 | Release | every push to `main` | tests, builds, signs and publishes a full release |
-| Update data | the 1st of each month | downloads the newest Census files, validates and commits them, then releases |
+| Update data | the 1st of each month | downloads the newest Census files and validates them, then commits and releases if anything changed |
 | Dependabot | Mondays | opens grouped updates for libraries and actions |
 | Merge Dependabot | after a green PR check | merges the update, then releases |
 

@@ -69,6 +69,7 @@ fun MatchScreen(viewModel: MatchViewModel, atlas: Atlas, modifier: Modifier = Mo
             when (key) {
                 Key.DirectionLeft, Key.DirectionUp -> pick(matchup.first)
                 Key.DirectionRight, Key.DirectionDown -> pick(matchup.second)
+                Key.U -> viewModel.undo()
                 else -> return@shortcuts false
             }
             true
@@ -97,8 +98,13 @@ fun MatchScreen(viewModel: MatchViewModel, atlas: Atlas, modifier: Modifier = Mo
             }
             VersusBadge()
         }
-        FeedbackTextButton(viewModel::skip, Modifier.testTag("skip"), enabled = matchup.picked == null) {
-            Text(stringResource(R.string.match_skip))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FeedbackTextButton(viewModel::undo, Modifier.testTag("undo"), enabled = matchup.canUndo) {
+                Text(stringResource(R.string.undo))
+            }
+            FeedbackTextButton(viewModel::skip, Modifier.testTag("skip"), enabled = matchup.picked == null) {
+                Text(stringResource(R.string.match_skip))
+            }
         }
     }
 
@@ -137,7 +143,7 @@ private fun Contender(atlas: Atlas, matchup: Matchup, place: Place, tag: String,
             .testTag(tag),
     ) {
         Column(
-            Modifier.padding(20.dp),
+            Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         ) {

@@ -8,6 +8,7 @@ import android.media.SoundPool
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import io.github.kusl.statequiz.logging.Logger
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -21,6 +22,7 @@ class SoundPlayer(
 ) : FeedbackChannel, DefaultLifecycleObserver {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
+    private val log = Logger("Sound")
     private val directory = File(context.cacheDir, "sfx")
     private val sounds = ConcurrentHashMap<FeedbackEvent, Int>()
     private val loaded = ConcurrentHashMap.newKeySet<Int>()
@@ -33,7 +35,7 @@ class SoundPlayer(
                 .build(),
         )
         .build()
-        .apply { setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded += id } }
+        .apply { setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded += id else log.w("Sound $id did not load, status $status") } }
 
     @Volatile private var foreground = false
 
@@ -71,7 +73,8 @@ class SoundPlayer(
                     if (!partial.renameTo(file)) return@forEach
                 }
                 sounds[event] = pool.load(file.path, 1)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                log.w("Could not prepare the $event sound", e)
                 sounds.remove(event)
             }
         }

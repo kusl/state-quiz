@@ -485,6 +485,13 @@ def read_atlas():
     return {name: (ATLAS / name).read_text(encoding="utf-8") for name in ATLAS_FILES}
 
 
+def same_data(files, before):
+    def content(atlas):
+        return {**atlas, "sources.json": json.loads(atlas["sources.json"])["sources"]}
+
+    return before is not None and content(files) == content(before)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Refresh data/atlas from U.S. Census Bureau bulk files.")
     parser.add_argument("--check", action="store_true", help="validate the files in data/atlas without downloading anything")
@@ -494,7 +501,11 @@ def main():
             validate(read_atlas())
         else:
             files = build()
-            validate(files, read_atlas() if ATLAS.exists() else None)
+            before = read_atlas() if ATLAS.exists() else None
+            validate(files, before)
+            if same_data(files, before):
+                print("data/atlas is already up to date")
+                return 0
             ATLAS.mkdir(parents=True, exist_ok=True)
             for name, text in files.items():
                 (ATLAS / name).write_text(text, encoding="utf-8")

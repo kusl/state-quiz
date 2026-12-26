@@ -10,6 +10,7 @@ import io.github.kusl.statequiz.domain.Place
 import io.github.kusl.statequiz.domain.SwipeRanking
 import io.github.kusl.statequiz.domain.SwipeStanding
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,9 +29,19 @@ enum class Scope { Places, Cities }
 
 data class Query(val board: Board = Board.Swipes, val scope: Scope = Scope.Places, val text: String = "")
 
-data class Entry(val rank: Int?, val place: Place, val swipe: SwipeStanding? = null, val match: MatchStanding? = null)
+data class Entry(
+    val rank: Int?,
+    val place: Place,
+    val swipe: SwipeStanding? = null,
+    val match: MatchStanding? = null,
+    val sharing: Int = 1,
+) {
+    val medal: Int? get() = rank?.takeIf { it + sharing - 1 <= 3 }
+}
 
-data class RanksState(val query: Query, val entries: List<Entry>, val leader: Double)
+enum class Hint { TiedLikes, EarlyMatches }
+
+data class RanksState(val query: Query, val entries: List<Entry>, val leader: Double, val hint: Hint? = null)
 
 class RanksViewModel(
     private val atlas: Atlas,
@@ -43,7 +54,11 @@ class RanksViewModel(
 
     private val standings = history.history.filterNotNull()
         .distinctUntilChangedBy { it.swipes to it.matches }
-        .map { SwipeRanking.rank(it.swipes, clock()) to MatchRanking.rank(it.matches, clock()) }
+        .map { past ->
+            val now = clock()
+            val matches = MatchRanking.rank(past.matches, past.swipes, now)
+            SwipeRanking.rank(past.swipes, now, matches.associateBy { it.place }) to matches.filter { it.played > 0 }
+        }
 
     val state: StateFlow<RanksState?> = combine(choices, standings) { query, (swipes, matches) -> build(query, swipes, matches) }
         .flowOn(compute)
@@ -65,18 +80,32 @@ class RanksViewModel(
         val swipeById = swipes.associateBy { it.place }
         val matchById = matches.associateBy { it.place }
         fun entry(rank: Int?, place: Place) = Entry(rank, place, swipeById[place.id], matchById[place.id])
-        fun ranked(ids: List<String>) = ids
-            .mapNotNull(atlas::get)
-            .filter { it.isCity == (query.scope == Scope.Cities) }
-            .mapIndexed { index, place -> entry(index + 1, place) }
+        fun <T> ranked(standings: List<T>, id: (T) -> String, tied: (T, T) -> Boolean): List<Entry> {
+            val shown = standings.mapNotNull { standing ->
+                atlas[id(standing)]?.takeIf { it.isCity == (query.scope == Scope.Cities) }?.let { standing to it }
+            }
+            val starts = shown.indices.filter { it == 0 || !tied(shown[it - 1].first, shown[it].first) }
+            return starts.flatMapIndexed { group, start ->
+                val end = starts.getOrElse(group + 1) { shown.size }
+                shown.subList(start, end).map { (_, place) -> entry(start + 1, place).copy(sharing = end - start) }
+            }
+        }
 
         val entries = when (query.board) {
-            Board.Swipes -> ranked(swipes.map { it.place })
-            Board.Matches -> ranked(matches.map { it.place })
+            Board.Swipes -> ranked(swipes, { it.place }) { a, b -> a.tiesWith(b) }
+            Board.Matches -> ranked(matches, { it.place }) { a, b -> a.score.roundToInt() == b.score.roundToInt() }
             Board.Explore -> explore(query).map { entry(null, it) }
         }
         val leader = if (query.board == Board.Matches) entries.maxOfOrNull { abs(it.match?.score ?: 0.0) } ?: 0.0 else 1.0
-        return RanksState(query, entries, leader)
+        return RanksState(query, entries, leader, hint(query.board, entries))
+    }
+
+    private fun hint(board: Board, entries: List<Entry>): Hint? = when (board) {
+        Board.Swipes -> Hint.TiedLikes.takeIf { entries.firstOrNull()?.run { sharing > 1 && swipe?.liked == true } == true }
+        Board.Matches -> Hint.EarlyMatches.takeIf {
+            entries.isNotEmpty() && entries.take(LEADERS).mapNotNull { it.match?.played }.average() < SETTLED_MATCHES
+        }
+        Board.Explore -> null
     }
 
     private fun explore(query: Query): List<Place> = if (query.text.isBlank()) {
@@ -86,6 +115,8 @@ class RanksViewModel(
     }
 
     private companion object {
+        const val LEADERS = 5
+        const val SETTLED_MATCHES = 5
         const val EXPLORED_CITIES = 100
     }
 }

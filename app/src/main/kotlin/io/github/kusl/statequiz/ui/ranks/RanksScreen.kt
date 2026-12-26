@@ -53,6 +53,7 @@ import io.github.kusl.statequiz.R
 import io.github.kusl.statequiz.domain.Atlas
 import io.github.kusl.statequiz.domain.UnitSystem
 import io.github.kusl.statequiz.domain.decimal
+import io.github.kusl.statequiz.domain.signed
 import io.github.kusl.statequiz.feedback.FeedbackEvent
 import io.github.kusl.statequiz.feedback.FeedbackIconButton
 import io.github.kusl.statequiz.feedback.rememberFeedbackClick
@@ -66,7 +67,6 @@ import io.github.kusl.statequiz.ui.components.facts
 import io.github.kusl.statequiz.ui.components.focusRing
 import io.github.kusl.statequiz.ui.components.subtitle
 import io.github.kusl.statequiz.ui.theme.LocalVerdictColors
-import kotlin.math.abs
 
 @Composable
 fun RanksScreen(viewModel: RanksViewModel, atlas: Atlas, units: UnitSystem, modifier: Modifier = Modifier) {
@@ -105,6 +105,16 @@ fun RanksScreen(viewModel: RanksViewModel, atlas: Atlas, units: UnitSystem, modi
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            current.hint?.let { hint ->
+                item(key = hint) {
+                    Text(
+                        stringResource(if (hint == Hint.TiedLikes) R.string.hint_tied else R.string.hint_early),
+                        Modifier.testTag("hint"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             items(current.entries, key = { it.place.id }) { entry ->
                 EntryCard(atlas, entry, current, units, expanded == entry.place.id) {
                     expanded = entry.place.id.takeUnless { it == expanded }
@@ -115,6 +125,8 @@ fun RanksScreen(viewModel: RanksViewModel, atlas: Atlas, units: UnitSystem, modi
 }
 
 private val TabSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp)
+
+private val RankSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 16.sp, stepSize = 0.5.sp)
 
 private val Board.title: Int
     get() = when (this) {
@@ -180,7 +192,7 @@ private fun EntryCard(atlas: Atlas, entry: Entry, state: RanksState, units: Unit
                 if (entry.rank == null) {
                     OutlineArt(atlas, entry.place, Modifier.size(44.dp))
                 } else {
-                    Medal(entry.rank)
+                    Medal(entry)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(entry.place.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -209,8 +221,8 @@ private fun EntryCard(atlas: Atlas, entry: Entry, state: RanksState, units: Unit
 }
 
 private fun scoreText(entry: Entry, board: Board): String? = when (board) {
-    Board.Swipes -> entry.swipe?.let { "${decimal(it.score * 100, 0)}%" }
-    Board.Matches -> entry.match?.let { (if (it.score < 0) "−" else "+") + decimal(abs(it.score), 0) }
+    Board.Swipes -> entry.swipe?.let { "${it.percent}%" }
+    Board.Matches -> entry.match?.let { signed(it.score, 0) }
     Board.Explore -> null
 }
 
@@ -246,20 +258,26 @@ private fun personal(entry: Entry): List<Pair<String, String>> = listOfNotNull(
 )
 
 @Composable
-private fun Medal(rank: Int) {
+private fun Medal(entry: Entry) {
     val verdict = LocalVerdictColors.current
-    val color = when (rank) {
+    val color = when (entry.medal) {
         1 -> verdict.gold
         2 -> verdict.silver
         3 -> verdict.bronze
         else -> Color.Transparent
     }
     val content = when {
-        rank > 3 -> MaterialTheme.colorScheme.onSurfaceVariant
+        entry.medal == null -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> verdict.right.onAccent
     }
     Box(Modifier.size(44.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-        Text(rank.toString(), style = MaterialTheme.typography.titleMedium, color = content, maxLines = 1)
+        Text(
+            if (entry.sharing > 1) "=${entry.rank}" else "${entry.rank}",
+            style = MaterialTheme.typography.titleMedium,
+            color = content,
+            maxLines = 1,
+            autoSize = RankSize,
+        )
     }
 }
 

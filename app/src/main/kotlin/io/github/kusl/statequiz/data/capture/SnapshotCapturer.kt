@@ -14,7 +14,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import io.github.kusl.statequiz.domain.BatteryReading
@@ -25,6 +24,7 @@ import io.github.kusl.statequiz.domain.LocationReading
 import io.github.kusl.statequiz.domain.SensorKind
 import io.github.kusl.statequiz.domain.SensorReading
 import io.github.kusl.statequiz.domain.utcText
+import io.github.kusl.statequiz.logging.Logger
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -44,12 +44,17 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
     private val sensorManager = app.getSystemService(SensorManager::class.java)
     private val locationManager = app.getSystemService(LocationManager::class.java)
     private val fixing = Mutex()
+    private val log = Logger("Capture")
     private var lastFix: Location? = null
+    private var lastMiss: Long? = null
 
     override suspend fun capture(): ContextSnapshot = coroutineScope {
         val location = async { location() }
         val sensors = async { sensors() }
-        ContextSnapshot(location.await(), sensors.await(), battery())
+        ContextSnapshot(location.await(), sensors.await(), battery()).also { snapshot ->
+            val sensed = snapshot.sensors.joinToString { "${it.sensor} ${it.status}" }
+            log.d("Location ${snapshot.location.status}, battery ${snapshot.battery.status}, $sensed")
+        }
     }
 
     suspend fun prefetchLocation() {
@@ -81,18 +86,21 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
         locationObstacle()?.let { return LocationReading(it) }
         val manager = locationManager ?: return LocationReading(CaptureStatus.Unavailable)
         lastFix?.takeIf { it.ageMillis() < REUSE_MILLIS }?.let { return reading(it) }
+        lastMiss?.takeIf { SystemClock.elapsedRealtime() - it < RETRY_MILLIS }?.let { return LocationReading(CaptureStatus.Timeout) }
         try {
             val providers = providers(manager)
             if (providers.isEmpty()) return LocationReading(CaptureStatus.Unavailable)
             val fix = withTimeoutOrNull(LOCATION_TIMEOUT_MILLIS) { firstFix(manager, providers) } ?: lastKnown(manager, providers)
             lastFix = fix ?: lastFix
+            lastMiss = if (fix == null) SystemClock.elapsedRealtime() else null
+            if (fix == null) log.w("No location from $providers, so the next try waits ${RETRY_MILLIS / 1_000} seconds")
             if (fix == null) LocationReading(CaptureStatus.Timeout) else reading(fix)
         } catch (e: CancellationException) {
             throw e
         } catch (_: SecurityException) {
             LocationReading(CaptureStatus.PermissionDenied)
         } catch (e: Exception) {
-            Log.w(TAG, "Location failed", e)
+            log.w("Location failed", e)
             LocationReading(CaptureStatus.Error)
         }
     }
@@ -168,7 +176,7 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "$kind failed", e)
+            log.w("$kind failed", e)
             SensorReading(kind, CaptureStatus.Error)
         }
     }
@@ -188,6 +196,7 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
 
     private fun orientation(rotation: SensorReading): SensorReading {
         if (rotation.status != CaptureStatus.Captured) return SensorReading(SensorKind.Orientation, rotation.status)
+        if (rotation.values.size < 3) return SensorReading(SensorKind.Orientation, CaptureStatus.Error)
         val matrix = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(matrix, rotation.values.map(Double::toFloat).toFloatArray())
         val angles = SensorManager.getOrientation(matrix, FloatArray(3)).map { Math.toDegrees(it.toDouble()) }
@@ -217,8 +226,8 @@ class SnapshotCapturer(context: Context) : ContextCapturer {
     }
 
     private companion object {
-        const val TAG = "StateQuiz"
         const val REUSE_MILLIS = 5 * 60_000L
+        const val RETRY_MILLIS = 30_000L
         const val LAST_KNOWN_MILLIS = 10 * 60_000L
         const val LOCATION_TIMEOUT_MILLIS = 5_000L
         const val SENSOR_TIMEOUT_MILLIS = 800L

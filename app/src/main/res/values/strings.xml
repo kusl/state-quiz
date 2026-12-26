@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">State Quiz</string>
     <string name="cancel">Cancel</string>
+    <string name="undo">Undo</string>
+    <string name="retry">Try again</string>
+    <string name="open_failed">No app on this phone can open that</string>
     <string name="startup_failed">State Quiz could not open its data</string>
     <string name="history_failed">Your last action could not be saved</string>
 
@@ -118,6 +121,8 @@
     <string name="empty_swipes">Swipe a few places and your favorites show up here.</string>
     <string name="empty_matches">Pick winners in Match and your ranking shows up here.</string>
     <string name="empty_explore">No place matches that search.</string>
+    <string name="hint_tied">Some places are tied. Pick winners in Match to break the ties.</string>
+    <string name="hint_early">This is an early ranking. The top places can still move until each has had about five matches.</string>
     <string name="explore_hint">Search states and cities</string>
     <string name="explore_clear">Clear search</string>
     <string name="rating_range">%1$s ± %2$s</string>
@@ -184,9 +189,22 @@
     <string name="backup_large">That file is too large to be a backup</string>
     <string name="backup_failed">That did not work. Nothing was changed.</string>
 
+    <string name="settings_logs">Logs</string>
+    <string name="logs_hint">What the app did lately, for finding out what went wrong. Logs stay on this phone until you share them. They name the places you were shown, but not your choices, location or readings.</string>
+    <string name="logs_show">Show logs</string>
+    <string name="logs_hide">Hide logs</string>
+    <string name="logs_all">All</string>
+    <string name="logs_problems">Problems only</string>
+    <string name="logs_empty">Nothing to show</string>
+    <string name="logs_copy">Copy</string>
+    <string name="logs_share">Share</string>
+    <string name="logs_clear">Clear</string>
+    <string name="logs_copied">Logs copied</string>
+    <string name="logs_failed">The logs could not be shared</string>
+
     <string name="settings_about">About</string>
     <string name="about_version">Version %1$s</string>
-    <string name="about_data">Data checked %1$s: %2$d states and territories, %3$d cities</string>
+    <string name="about_data">Data updated %1$s: %2$d states and territories, %3$d cities</string>
     <string name="about_notice">Data comes from the U.S. Census Bureau, which does not endorse or certify this app. State Quiz comes with no warranty and is free software under the GNU AGPL, version 3 or later.</string>
     <string name="about_source">Source code</string>
     <string name="about_license">License</string>

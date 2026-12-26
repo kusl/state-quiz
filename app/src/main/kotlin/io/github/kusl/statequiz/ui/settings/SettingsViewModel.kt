@@ -14,6 +14,7 @@ import io.github.kusl.statequiz.domain.HistoryRepository
 import io.github.kusl.statequiz.domain.ImportPreview
 import io.github.kusl.statequiz.domain.Settings
 import io.github.kusl.statequiz.domain.SettingsRepository
+import io.github.kusl.statequiz.logging.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +45,7 @@ class SettingsViewModel(
     private val files: BackupFiles,
     private val capturer: SnapshotCapturer,
 ) : ViewModel() {
+    private val log = Logger("Settings")
     private val working = MutableStateFlow(false)
     private val pending = MutableStateFlow<PendingImport?>(null)
     private val sensing = MutableStateFlow(capturer.readiness())
@@ -69,6 +71,7 @@ class SettingsViewModel(
         try {
             launch()
         } catch (e: ActivityNotFoundException) {
+            log.w("No file picker", e)
             results.trySend(Outcome.Failed(e))
         }
     }
@@ -114,6 +117,7 @@ class SettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log.e("The backup work failed", e)
                 results.send(Outcome.Failed(e))
             } finally {
                 working.value = false

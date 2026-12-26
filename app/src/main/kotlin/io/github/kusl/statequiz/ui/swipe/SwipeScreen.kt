@@ -56,6 +56,7 @@ import io.github.kusl.statequiz.domain.UnitSystem
 import io.github.kusl.statequiz.domain.whole
 import io.github.kusl.statequiz.feedback.FeedbackButton
 import io.github.kusl.statequiz.feedback.FeedbackEvent
+import io.github.kusl.statequiz.feedback.FeedbackTextButton
 import io.github.kusl.statequiz.feedback.LocalFeedback
 import io.github.kusl.statequiz.ui.components.AppIcons
 import io.github.kusl.statequiz.ui.components.CardShape
@@ -92,6 +93,7 @@ fun SwipeScreen(viewModel: SwipeViewModel, atlas: Atlas, units: UnitSystem, modi
             when (key) {
                 Key.DirectionLeft -> ask(false)
                 Key.DirectionRight -> ask(true)
+                Key.U -> if (request == null) viewModel.undo()
                 else -> return@shortcuts false
             }
             true
@@ -99,7 +101,12 @@ fun SwipeScreen(viewModel: SwipeViewModel, atlas: Atlas, units: UnitSystem, modi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        MenuChip(deck.pool.title(atlas), "menu-pool") { choosing = true }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MenuChip(deck.pool.title(atlas), "menu-pool") { choosing = true }
+            FeedbackTextButton(viewModel::undo, Modifier.testTag("undo"), enabled = deck.canUndo && request == null) {
+                Text(stringResource(R.string.undo))
+            }
+        }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().widthIn(max = 520.dp), contentAlignment = Alignment.Center) {
             val width = with(LocalDensity.current) { maxWidth.toPx() }
             CardFace(atlas, deck.next, units, Modifier.fillMaxSize().padding(top = 20.dp, start = 14.dp, end = 14.dp).clearAndSetSemantics { })

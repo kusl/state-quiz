@@ -54,6 +54,12 @@ data class History(
         is SwipeVote -> copy(swipes = swipes + event)
         is MatchVote -> copy(matches = matches + event)
     }
+
+    operator fun minus(event: Event): History = when (event) {
+        is QuizAnswer -> copy(answers = answers.filterNot { it.id == event.id })
+        is SwipeVote -> copy(swipes = swipes.filterNot { it.id == event.id })
+        is MatchVote -> copy(matches = matches.filterNot { it.id == event.id })
+    }
 }
 
 data class EventCounts(val answers: Int, val swipes: Int, val matches: Int) {

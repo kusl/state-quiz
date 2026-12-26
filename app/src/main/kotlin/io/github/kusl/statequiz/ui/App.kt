@@ -62,14 +62,18 @@ import io.github.kusl.statequiz.R
 import io.github.kusl.statequiz.Startup
 import io.github.kusl.statequiz.domain.Atlas
 import io.github.kusl.statequiz.domain.Settings
+import io.github.kusl.statequiz.feedback.FeedbackButton
 import io.github.kusl.statequiz.feedback.FeedbackEvent
 import io.github.kusl.statequiz.feedback.ProvideFeedback
 import io.github.kusl.statequiz.feedback.rememberFeedbackClick
+import io.github.kusl.statequiz.logging.LogReport
+import io.github.kusl.statequiz.logging.Logger
 import io.github.kusl.statequiz.ui.components.AppIcons
 import io.github.kusl.statequiz.ui.components.CelebrationOverlay
 import io.github.kusl.statequiz.ui.components.CelebrationState
 import io.github.kusl.statequiz.ui.components.LabelSize
 import io.github.kusl.statequiz.ui.components.LocalCelebration
+import io.github.kusl.statequiz.ui.components.LogButtons
 import io.github.kusl.statequiz.ui.match.MatchScreen
 import io.github.kusl.statequiz.ui.quiz.QuizScreen
 import io.github.kusl.statequiz.ui.ranks.RanksScreen
@@ -78,6 +82,8 @@ import io.github.kusl.statequiz.ui.swipe.SwipeScreen
 import io.github.kusl.statequiz.ui.theme.LocalReduceMotion
 import io.github.kusl.statequiz.ui.theme.StateQuizTheme
 import io.github.kusl.statequiz.ui.theme.rememberPalette
+
+private val log = Logger("Screen")
 
 enum class Tab(@param:StringRes val label: Int, val icon: () -> ImageVector) {
     Quiz(R.string.tab_quiz, { AppIcons.Quiz }),
@@ -97,8 +103,8 @@ fun App(container: AppContainer) {
         ProvideFeedback(container.sound, container.haptics, settings) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when (val current = startup) {
-                    Startup.Loading -> Notice(null)
-                    is Startup.Failed -> Notice(current.reason)
+                    Startup.Loading -> Loading()
+                    is Startup.Failed -> Notice(current.reason, container.logs, container::retry)
                     is Startup.Ready -> Home(container, current.atlas, settings)
                 }
             }
@@ -111,6 +117,7 @@ private fun SystemBars(settings: Settings) {
     val activity: Activity = LocalActivity.current ?: return
     val palette = rememberPalette(settings.theme)
     LaunchedEffect(activity, palette) {
+        log.i("Theme ${settings.theme}, showing ${if (palette.dark) "dark" else "light"} colors")
         val clear = android.graphics.Color.TRANSPARENT
         val scrim = palette.scheme.background.copy(alpha = 0.8f).toArgb()
         val style = if (palette.dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, scrim)
@@ -119,18 +126,22 @@ private fun SystemBars(settings: Settings) {
 }
 
 @Composable
-private fun Notice(problem: String?) {
+private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+
+@Composable
+private fun Notice(problem: String, logs: LogReport, onRetry: () -> Unit) {
+    var message by remember { mutableStateOf<String?>(null) }
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        if (problem == null) {
-            CircularProgressIndicator()
-        } else {
-            Text(stringResource(R.string.startup_failed), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            Text(problem, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        }
+        Text(stringResource(R.string.startup_failed), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(problem, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        FeedbackButton(onRetry, Modifier.testTag("retry")) { Text(stringResource(R.string.retry)) }
+        Text(stringResource(R.string.settings_logs), style = MaterialTheme.typography.titleMedium)
+        LogButtons(logs, onMessage = { message = it })
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -142,6 +153,7 @@ private fun Home(container: AppContainer, atlas: Atlas, settings: Settings) {
     val failure by container.history.failure.collectAsStateWithLifecycle()
     val failureMessage = stringResource(R.string.history_failed)
 
+    LaunchedEffect(tab) { log.d("Tab $tab") }
     LaunchedEffect(failure) {
         if (failure != null) {
             snackbar.showSnackbar(failureMessage)
@@ -191,7 +203,7 @@ private fun Screens(container: AppContainer, atlas: Atlas, settings: Settings, t
             Tab.Swipe -> SwipeScreen(viewModel(factory = factory), atlas, settings.units, modifier)
             Tab.Match -> MatchScreen(viewModel(factory = factory), atlas, modifier)
             Tab.Ranks -> RanksScreen(viewModel(factory = factory), atlas, settings.units, modifier)
-            Tab.Settings -> SettingsScreen(viewModel(factory = factory), atlas, snackbar, modifier)
+            Tab.Settings -> SettingsScreen(viewModel(factory = factory), atlas, container.logs, snackbar, modifier)
         }
     }
 }

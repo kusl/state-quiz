@@ -15,6 +15,7 @@ interface HistoryRepository {
     val failure: StateFlow<String?>
     fun newId(): Uuid7
     fun record(event: Event)
+    fun retract(event: Event)
     suspend fun export(): Backup
     suspend fun preview(backup: Backup): ImportPreview
     suspend fun merge(backup: Backup)

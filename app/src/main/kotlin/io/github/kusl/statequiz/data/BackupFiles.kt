@@ -9,6 +9,7 @@ import io.github.kusl.statequiz.domain.BackupException
 import io.github.kusl.statequiz.domain.BackupFormat
 import io.github.kusl.statequiz.domain.BackupProblem
 import io.github.kusl.statequiz.domain.JsonBackup
+import io.github.kusl.statequiz.logging.Logger
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -23,6 +24,7 @@ enum class BackupKind(val extension: String, val mimeType: String) {
 
 class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispatchers.IO) {
     private val app = context.applicationContext
+    private val log = Logger("Backup")
 
     fun suggestedName(kind: BackupKind): String = BackupFormat.fileName(System.currentTimeMillis(), kind.extension)
 
@@ -31,13 +33,16 @@ class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispat
         try {
             val output = app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open $uri")
             output.use { out -> file.inputStream().use { it.copyTo(out) } }
+            log.i("Saved ${backup.events.size} entries as $kind, ${file.length()} bytes")
         } finally {
             file.delete()
         }
     }
 
     suspend fun share(backup: Backup, kind: BackupKind): Uri = withContext(io) {
-        FileProvider.getUriForFile(app, "${app.packageName}.files", render(backup, kind))
+        val file = render(backup, kind)
+        log.i("Sharing ${backup.events.size} entries as $kind, ${file.length()} bytes")
+        FileProvider.getUriForFile(app, "${app.packageName}.files", file)
     }
 
     suspend fun load(uri: Uri): Backup = withContext(io) {
@@ -59,12 +64,30 @@ class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispat
                     output.write(buffer, 0, count)
                 }
             }
-            val header = ByteArray(16)
-            val read = file.inputStream().use { it.read(header) }
-            return if (read == header.size && SqliteBackup.matches(header)) SqliteBackup.read(file) else JsonBackup.decode(file.readText())
+            val backup = when {
+                SqliteBackup.matches(header(file)) -> SqliteBackup.read(file)
+                startsLikeJson(file) -> readJson(file)
+                else -> throw BackupException(BackupProblem.NotABackup)
+            }
+            log.i("Read a backup of ${backup.events.size} entries, ${file.length()} bytes")
+            return backup
         } finally {
             file.delete()
         }
+    }
+
+    private fun header(file: File): ByteArray = file.inputStream().use { input ->
+        ByteArray(HEADER_BYTES).let { it.copyOf(input.read(it).coerceAtLeast(0)) }
+    }
+
+    private fun startsLikeJson(file: File): Boolean = file.bufferedReader().use { reader ->
+        generateSequence { reader.read().takeIf { it >= 0 } }.map(Int::toChar).firstOrNull { !it.isWhitespace() && it != '\uFEFF' } == '{'
+    }
+
+    private fun readJson(file: File): Backup = try {
+        JsonBackup.decode(file.readText().removePrefix("\uFEFF"))
+    } catch (e: OutOfMemoryError) {
+        throw BackupException(BackupProblem.TooLarge, cause = e)
     }
 
     private fun render(backup: Backup, kind: BackupKind): File {
@@ -79,6 +102,7 @@ class BackupFiles(context: Context, private val io: CoroutineDispatcher = Dispat
     }
 
     private companion object {
+        const val HEADER_BYTES = 16
         const val MAX_BYTES = 64L * 1024 * 1024
     }
 }

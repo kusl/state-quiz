@@ -5,19 +5,41 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.kusl.statequiz.domain.Pool
 import io.github.kusl.statequiz.domain.Settings
 import io.github.kusl.statequiz.domain.SettingsRepository
+import io.github.kusl.statequiz.logging.Logger
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 class DataStoreSettings(private val store: DataStore<Preferences>) : SettingsRepository {
-    override val settings: Flow<Settings> = store.data.map(::read).distinctUntilChanged()
+    private val log = Logger("Settings")
+
+    override val settings: Flow<Settings> = store.data
+        .catch { error ->
+            if (error !is IOException) throw error
+            log.e("Could not read the settings, so the defaults are used", error)
+            emit(emptyPreferences())
+        }
+        .map(::read)
+        .distinctUntilChanged()
 
     override suspend fun update(transform: (Settings) -> Settings) {
-        store.edit { write(it, transform(read(it))) }
+        try {
+            store.edit { stored ->
+                val before = read(stored)
+                val after = transform(before)
+                if (after != before) log.i("Changed to $after")
+                write(stored, after)
+            }
+        } catch (e: IOException) {
+            log.e("Could not save the settings", e)
+        }
     }
 
     private fun read(stored: Preferences): Settings {

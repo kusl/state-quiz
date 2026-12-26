@@ -11,6 +11,8 @@ import io.github.kusl.statequiz.domain.Recorded
 import io.github.kusl.statequiz.domain.SwipeVote
 import io.github.kusl.statequiz.domain.Topic
 import io.github.kusl.statequiz.domain.Uuid7
+import io.github.kusl.statequiz.domain.withoutContent
+import kotlinx.serialization.SerializationException
 
 class HistoryRows(events: List<Recorded<Event>>) {
     val answers = events.mapNotNull { (event, context) -> (event as? QuizAnswer)?.toRow(context) }
@@ -20,7 +22,11 @@ class HistoryRows(events: List<Recorded<Event>>) {
 
 fun ContextSnapshot.toJson(): String = EventJson.encodeToString(ContextSnapshot.serializer(), this)
 
-private fun String.toSnapshot(): ContextSnapshot = EventJson.decodeFromString(ContextSnapshot.serializer(), this)
+private fun String.toSnapshot(): ContextSnapshot = try {
+    EventJson.decodeFromString(ContextSnapshot.serializer(), this)
+} catch (e: SerializationException) {
+    throw IllegalArgumentException(e.withoutContent())
+}
 
 private fun QuizAnswer.toRow(context: ContextSnapshot?) = AnswerRow(
     id.toString(), at, pool.id, topic.name, difficulty.name, separation, first, second, chosen, correct, responseMillis, context?.toJson(),

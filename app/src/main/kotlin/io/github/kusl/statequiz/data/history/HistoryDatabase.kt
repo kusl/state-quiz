@@ -61,6 +61,15 @@ abstract class HistoryDao {
     @Query("UPDATE matches SET context = :context WHERE id = :id AND context IS NULL")
     abstract suspend fun attachToMatch(id: String, context: String)
 
+    @Query("DELETE FROM answers WHERE id = :id")
+    abstract suspend fun deleteAnswer(id: String)
+
+    @Query("DELETE FROM swipes WHERE id = :id")
+    abstract suspend fun deleteSwipe(id: String)
+
+    @Query("DELETE FROM matches WHERE id = :id")
+    abstract suspend fun deleteMatch(id: String)
+
     @Query("DELETE FROM answers")
     abstract suspend fun deleteAnswers()
 
@@ -75,6 +84,13 @@ abstract class HistoryDao {
         addAnswers(answers)
         addSwipes(swipes)
         addMatches(matches)
+    }
+
+    @Transaction
+    open suspend fun remove(id: String) {
+        deleteAnswer(id)
+        deleteSwipe(id)
+        deleteMatch(id)
     }
 
     @Transaction

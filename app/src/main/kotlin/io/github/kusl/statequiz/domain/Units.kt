@@ -28,14 +28,16 @@ fun decimal(value: Double, digits: Int): String = String.format(Locale.US, "%,.$
 
 fun whole(value: Long): String = String.format(Locale.US, "%,d", value)
 
-fun signedPercent(value: Double): String {
-    val text = decimal(abs(value), 1)
+fun signed(value: Double, digits: Int): String {
+    val text = decimal(abs(value), digits)
     return when {
-        text == "0.0" -> "0.0%"
-        value > 0 -> "+$text%"
-        else -> "−$text%"
+        text.none { it in '1'..'9' } -> text
+        value > 0 -> "+$text"
+        else -> "−$text"
     }
 }
+
+fun signedPercent(value: Double): String = "${signed(value, 1)}%"
 
 fun latitudeText(value: Double): String = "${decimal(abs(value), 2)}° ${if (value < 0) "S" else "N"}"
 

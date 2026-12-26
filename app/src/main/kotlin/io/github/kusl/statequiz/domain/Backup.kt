@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -19,10 +20,16 @@ data class Recorded<out E : Event>(val event: E, val context: ContextSnapshot? =
 
 data class Backup(val exportId: Uuid7, val appVersion: String, val events: List<Recorded<Event>>)
 
+@OptIn(ExperimentalSerializationApi::class)
 val EventJson = Json {
+    exceptionsWithDebugInfo = false
     ignoreUnknownKeys = true
     explicitNulls = false
 }
+
+private val JsonPath = Regex("""\$[\w.\[\]']*""")
+
+fun SerializationException.withoutContent(): String = "Unreadable JSON at ${JsonPath.find(message.orEmpty())?.value ?: "an unknown place"}"
 
 fun utcText(millis: Long): String = UtcMillis.format(Instant.ofEpochMilli(millis))
 
@@ -127,7 +134,7 @@ object JsonBackup {
             )
             json.decodeFromJsonElement(Document.serializer(), root)
         } catch (e: SerializationException) {
-            throw BackupException(BackupProblem.Damaged, e.message, e)
+            throw BackupException(BackupProblem.Damaged, e.withoutContent())
         } catch (e: IllegalArgumentException) {
             throw BackupException(BackupProblem.Damaged, e.message, e)
         }

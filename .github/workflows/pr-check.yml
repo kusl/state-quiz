@@ -33,7 +33,7 @@ jobs:
           python3 scripts/update_data.py --check
 
       - name: Test, lint and build
-        run: ./gradlew testDebugUnitTest lintRelease assembleRelease
+        run: ./gradlew koverVerifyDebug koverLogDebug lintRelease assembleRelease
 
       - name: Check the APK
         run: scripts/check_apk.sh app/build/outputs/apk/release/app-release.apk

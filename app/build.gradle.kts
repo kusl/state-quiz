@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    alias(libs.plugins.kover)
 }
 
 val releaseKeystore = providers.environmentVariable("KEYSTORE_FILE").orNull
@@ -96,7 +97,23 @@ val testJava = javaToolchains.launcherFor {
 tasks.withType<Test>().configureEach {
     javaLauncher = testJava
     maxHeapSize = "2g"
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+}
+
+kover {
+    reports {
+        filters {
+            excludes {
+                classes("*.BuildConfig", "*_Impl", "*_Impl$*", "*ComposableSingletons*", "*\$\$serializer")
+            }
+        }
+        verify {
+            rule("Lines covered by tests") {
+                minBound(95)
+            }
+        }
+    }
 }
 
 dependencies {

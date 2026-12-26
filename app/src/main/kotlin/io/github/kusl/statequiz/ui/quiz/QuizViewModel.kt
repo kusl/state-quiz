@@ -16,6 +16,8 @@ import io.github.kusl.statequiz.domain.Score
 import io.github.kusl.statequiz.domain.Settings
 import io.github.kusl.statequiz.domain.SettingsRepository
 import io.github.kusl.statequiz.domain.Topic
+import io.github.kusl.statequiz.logging.Logger
+import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +48,7 @@ class QuizViewModel(
 ) : ViewModel() {
     private class Table(val setup: QuizSetup, val maker: QuestionMaker)
 
+    private val log = Logger("Quiz")
     private val setup = MutableStateFlow<QuizSetup?>(null)
     private val round = MutableStateFlow(Round(null))
     private val recent = ArrayDeque<Set<String>>()
@@ -125,6 +128,10 @@ class QuizViewModel(
         if (question != null) {
             recent += question.key
             if (recent.size > REMEMBERED) recent.removeFirst()
+            val gap = String.format(Locale.ROOT, "%.3f", question.separation)
+            log.d("Asked ${setup.topic} in ${setup.pool} at ${setup.difficulty}, ${question.first.label} or ${question.second.label}, separation $gap")
+        } else {
+            log.w("No ${setup.topic} question is possible in ${setup.pool}")
         }
         askedAt = clock()
         round.value = Round(question)

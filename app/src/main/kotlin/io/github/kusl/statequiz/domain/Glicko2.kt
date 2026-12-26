@@ -96,27 +96,38 @@ data class MatchStanding(val place: String, val rating: Rating, val wins: Int, v
 
 object MatchRanking {
     private const val DAY_MILLIS = 86_400_000.0
+    private val Average = Rating(deviation = 0.0)
 
-    private class Record(var rating: Rating = Rating(), var last: Long, var wins: Int = 0, var losses: Int = 0)
-
-    fun rank(votes: List<MatchVote>, now: Long): List<MatchStanding> {
-        val records = HashMap<String, Record>()
-        votes.sortedBy { it.id }.forEach { vote ->
-            val winner = records.getOrPut(vote.winner) { Record(last = vote.at) }
-            val loser = records.getOrPut(vote.loser) { Record(last = vote.at) }
-            val winnerBefore = Glicko2.age(winner.rating, days(winner.last, vote.at))
-            val loserBefore = Glicko2.age(loser.rating, days(loser.last, vote.at))
-            winner.rating = Glicko2.update(winnerBefore, listOf(GameResult(loserBefore, 1.0)), elapsedPeriods = 0.0)
-            loser.rating = Glicko2.update(loserBefore, listOf(GameResult(winnerBefore, 0.0)), elapsedPeriods = 0.0)
-            winner.wins++
-            loser.losses++
-            winner.last = vote.at
-            loser.last = vote.at
+    private class Record(var last: Long, var rating: Rating = Rating(), var wins: Int = 0, var losses: Int = 0) {
+        fun play(opponent: Rating, score: Double, at: Long) {
+            rating = Glicko2.update(ratingAt(at), listOf(GameResult(opponent, score)), elapsedPeriods = 0.0)
+            last = at
         }
-        return records
-            .map { (place, it) -> MatchStanding(place, Glicko2.age(it.rating, days(it.last, now)), it.wins, it.losses) }
-            .sortedWith(compareByDescending<MatchStanding> { it.score }.thenByDescending { it.wins }.thenBy { it.place })
+
+        fun ratingAt(at: Long): Rating = Glicko2.age(rating, (at - last).coerceAtLeast(0) / DAY_MILLIS)
     }
 
-    private fun days(from: Long, to: Long) = (to - from).coerceAtLeast(0) / DAY_MILLIS
+    fun rank(matches: List<MatchVote>, swipes: List<SwipeVote>, now: Long): List<MatchStanding> {
+        val records = HashMap<String, Record>()
+        val latest = swipes.groupBy { it.place }.values.map { own -> own.maxBy { it.id } }
+        (matches + latest).sortedBy { it.id }.forEach { vote ->
+            fun record(place: String) = records.getOrPut(place) { Record(vote.at) }
+            when (vote) {
+                is MatchVote -> {
+                    val winner = record(vote.winner)
+                    val loser = record(vote.loser)
+                    val winnerBefore = winner.ratingAt(vote.at)
+                    winner.play(loser.ratingAt(vote.at), 1.0, vote.at)
+                    loser.play(winnerBefore, 0.0, vote.at)
+                    winner.wins++
+                    loser.losses++
+                }
+                is SwipeVote -> record(vote.place).play(Average, if (vote.liked) 1.0 else 0.0, vote.at)
+                is QuizAnswer -> Unit
+            }
+        }
+        return records
+            .map { (place, record) -> MatchStanding(place, record.ratingAt(now), record.wins, record.losses) }
+            .sortedWith(compareByDescending<MatchStanding> { it.score }.thenByDescending { it.wins }.thenBy { it.place })
+    }
 }

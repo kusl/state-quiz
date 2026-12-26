@@ -88,6 +88,14 @@ class ValidateTest(unittest.TestCase):
         sources["sources"][0]["vintage"] = "2020"
         self.rejects(previous=self.files, sources_json=json.dumps(sources))
 
+    def test_a_new_check_date_alone_is_not_new_data(self):
+        sources = json.loads(self.files["sources.json"])
+        checked_later = {**self.files, "sources.json": json.dumps({**sources, "checked": "2099-01-01"})}
+        self.assertTrue(update_data.same_data(checked_later, self.files))
+        sources["sources"][0]["sha256"] = "changed"
+        self.assertFalse(update_data.same_data({**self.files, "sources.json": json.dumps(sources)}, self.files))
+        self.assertFalse(update_data.same_data(self.files, None))
+
 
 if __name__ == "__main__":
     unittest.main()
